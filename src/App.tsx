@@ -3,7 +3,7 @@ import {
   AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BarChart3, Bell,
   Boxes, Building2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CloudDownload,
   ContactRound, Download, FileBarChart, Filter, LayoutDashboard, Menu, MoreHorizontal, Package,
-  Plus, QrCode, RefreshCw, ScanLine, Search, Settings, ShieldCheck, SlidersHorizontal, Truck,
+  LogOut, Plus, QrCode, RefreshCw, ScanLine, Search, Settings, ShieldCheck, SlidersHorizontal, Truck,
   UserRound, UsersRound, X, type LucideIcon,
 } from 'lucide-react'
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
@@ -61,7 +61,9 @@ const stats = [
   { label: 'Agotados', value: '24', change: '-2.1%', note: 'vs. mes anterior', icon: Boxes, tone: 'red' },
 ]
 
-function App() {
+function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }: { userName?: string; userEmail?: string; roleLabel?: string; onLogout?: () => void } = {}) {
+  const initials = userName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'U'
+  const firstName = userName.trim().split(/\s+/)[0] || 'Usuario'
   const [active, setActive] = useState('Dashboard')
   const [products, setProducts] = useState(initialProducts)
   const [movements, setMovements] = useState<MovementRecord[]>([])
@@ -109,7 +111,7 @@ function App() {
 
   const recordMovement = async (productId: number, type: MovementType, quantity: number, origin: string, destination: string, reason: string, supplier: string, notes: string) => {
     try {
-      const result = await api.createMovement({ productId, type, quantity, origin, destination, reason, supplier, notes, user: 'Juan Delgado' })
+      const result = await api.createMovement({ productId, type, quantity, origin, destination, reason, supplier, notes })
       setProducts((current) => current.map((item) => item.id === result.product.id ? result.product : item))
       setMovements((current) => [result.movement, ...current])
       showNotice(`${type} registrada: ${result.product.name}`)
@@ -126,10 +128,11 @@ function App() {
     const dataUrl = await QRCode.toDataURL(qrData, { width: 220, margin: 2, color: { dark: '#172b4d', light: '#ffffff' } })
     const newProduct: Product = { id: Date.now(), code, name, category: String(form.get('category') || 'General'), quantity: Number(form.get('quantity') || 0), minimum: Number(form.get('minimum') || 10), location: 'Almacén central', dependency: String(form.get('dependency') || dependencies[0]?.name || 'Sin dependencia'), updated: 'Ahora', status: 'En stock', brand: 'Sin marca', unit: 'Unidad', cost: 0, barcode: code }
     newProduct.status = newProduct.quantity === 0 ? 'Agotado' : newProduct.quantity < newProduct.minimum ? 'Stock bajo' : 'En stock'
-    try { await api.createProduct(newProduct) } catch (error) { showNotice(error instanceof Error ? error.message : 'No se pudo guardar el producto'); return }
-    setProducts((current) => [newProduct, ...current])
+    let created: Product
+    try { created = await api.createProduct(newProduct) } catch (error) { showNotice(error instanceof Error ? error.message : 'No se pudo guardar el producto'); return }
+    setProducts((current) => [created, ...current])
     setModalOpen(false)
-    setQrPreview({ code, name, dataUrl })
+    setQrPreview({ code: created.code, name: created.name, dataUrl })
     showNotice('Producto creado correctamente')
   }
 
@@ -162,12 +165,12 @@ function App() {
         <nav className="nav-list">
           {navGroups.map((group, groupIndex) => <div className="nav-group" key={group.title || groupIndex}>{group.title && <div className="nav-title">{group.title}</div>}{group.items.map(({ label, icon: Icon, count }) => <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => { setActive(label); setMobileNav(false) }}><Icon size={18} strokeWidth={active === label ? 2.3 : 1.8} /><span>{label}</span>{count && <small>{count}</small>}{active === label && <ChevronRight className="nav-arrow" size={15} />}</button>)}</div>)}
         </nav>
-        <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><div><strong>¿Necesitas ayuda?</strong><span>Consulta el centro de soporte</span></div><ChevronRight size={15} /></div><div className="user-mini"><div className="avatar">JD</div><div><strong>Juan Delgado</strong><span>Administrador</span></div><MoreHorizontal size={18} /></div></div>
+        <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><div><strong>¿Necesitas ayuda?</strong><span>Consulta el centro de soporte</span></div><ChevronRight size={15} /></div><div className="user-mini"><div className="avatar">{initials}</div><div style={{ minWidth: 0 }}><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{userName}</strong><span>{roleLabel || userEmail || 'Sesión iniciada'}</span></div>{onLogout ? <button className="icon-button" onClick={onLogout} aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={17} /></button> : <MoreHorizontal size={18} />}</div></div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMobileNav(true)}><Menu size={21} /></button><div className="breadcrumbs"><span>Workspace</span><ChevronRight size={14} /><strong>{active}</strong></div><div className="topbar-actions"><div className="global-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar en Nexo..." /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notificaciones"><Bell size={19} /><i /></button><div className="top-avatar">JD</div><ChevronDown size={15} className="top-chevron" /></div></header>
+        <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMobileNav(true)}><Menu size={21} /></button><div className="breadcrumbs"><span>Workspace</span><ChevronRight size={14} /><strong>{active}</strong></div><div className="topbar-actions"><div className="global-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar en Nexo..." /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notificaciones"><Bell size={19} /><i /></button><div className="top-avatar" title={userEmail || userName}>{initials}</div><ChevronDown size={15} className="top-chevron" /></div></header>
         <div className="content">
-          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} onNew={() => openModuleAction('Dashboard')} onNotice={showNotice} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} /> : <ModuleView active={active} products={filteredProducts} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} />}
+          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} userFirstName={firstName} onNew={() => openModuleAction('Dashboard')} onNotice={showNotice} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} /> : <ModuleView active={active} products={filteredProducts} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} />}
         </div>
       </main>
       {modalOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModalOpen(false) }}><div className="modal"><div className="modal-header"><div><span className="eyebrow">Catálogo</span><h2>Nuevo producto</h2><p>Completa los datos para agregar un producto al inventario.</p></div><button className="icon-button" onClick={() => setModalOpen(false)}><X size={19} /></button></div><form onSubmit={addProduct}><div className="form-grid"><label>Nombre del producto<input name="name" required placeholder="Ej. Laptop Lenovo ThinkPad" /></label><label>Categoría<select name="category" defaultValue={categories[0]?.name}>{categories.map((item) => <option key={item.id}>{item.name}</option>)}</select></label><label>Dependencia<select name="dependency" defaultValue={dependencies[0]?.name}>{dependencies.map((item) => <option key={item.id}>{item.name}</option>)}</select></label><label>Stock actual<input name="quantity" required type="number" min="0" placeholder="0" /></label><label>Stock mínimo<input name="minimum" required type="number" min="0" defaultValue="10" /></label></div><div className="modal-footer"><button type="button" className="button secondary" onClick={() => setModalOpen(false)}>Cancelar</button><button type="submit" className="button primary"><Plus size={17} /> Crear producto</button></div></form></div></div>}
@@ -179,10 +182,13 @@ function App() {
   )
 }
 
-function Dashboard({ products, movements, onNew, onNotice, onScan, onExport }: { products: Product[]; movements: MovementRecord[]; onNew: () => void; onNotice: (message: string) => void; onScan: () => void; onExport: () => void }) {
+function Dashboard({ products, movements, userFirstName = 'Usuario', onNew, onNotice, onScan, onExport }: { products: Product[]; movements: MovementRecord[]; userFirstName?: string; onNew: () => void; onNotice: (message: string) => void; onScan: () => void; onExport: () => void }) {
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches'
+  const firstName = userFirstName.trim().split(/\s+/)[0] || 'Usuario'
   const dashboardStats = [products.length, products.filter((product) => product.status === 'En stock').length, products.filter((product) => product.status === 'Stock bajo').length, products.filter((product) => product.status === 'Agotado').length]
   return <>
-    <section className="page-heading"><div><span className="eyebrow">Resumen general</span><h1>Buenos días, Juan <span className="wave">✦</span></h1><p>Aquí tienes lo que está pasando con tu inventario hoy.</p></div><div className="heading-actions"><button className="button secondary" onClick={onExport}><Download size={17} /> Exportar Excel</button><button className="button scan-button" onClick={onScan}><ScanLine size={17} /> Escanear producto</button><button className="button primary" onClick={onNew}><Plus size={18} /> Nuevo producto</button></div></section>
+    <section className="page-heading"><div><span className="eyebrow">Resumen general</span><h1>{greeting}, {firstName} <span className="wave">✦</span></h1><p>Aquí tienes lo que está pasando con tu inventario hoy.</p></div><div className="heading-actions"><button className="button secondary" onClick={onExport}><Download size={17} /> Exportar Excel</button><button className="button scan-button" onClick={onScan}><ScanLine size={17} /> Escanear producto</button><button className="button primary" onClick={onNew}><Plus size={18} /> Nuevo producto</button></div></section>
     <div className="stats-grid">{stats.map(({ label, change, note, icon: Icon, tone }, index) => <div className="stat-card" key={label}><div className={`stat-icon ${tone}`}><Icon size={19} /></div><div className="stat-label">{label}<span className={`trend ${tone === 'red' ? 'negative' : ''}`}>{change}</span></div><strong className="stat-value">{dashboardStats[index]}</strong><span className="stat-note">{note}</span><div className={`sparkline ${tone}`}><span /><span /><span /><span /><span /><span /><span /></div></div>)}</div>
     <div className="dashboard-grid"><InventoryChart /><MovementChart /></div>
     <div className="dashboard-grid lower"><RecentMovements movements={movements} onNotice={onNotice} /><LowStock products={products} /></div>
@@ -241,7 +247,7 @@ function ScannerModal({ mode, products, continuous, onClose, onConfirm }: { mode
   const controlsRef = useRef<IScannerControls | null>(null)
   const findProduct = (value: string) => products.find((product) => product.code.toLowerCase() === value.trim().toLowerCase() || product.barcode.toLowerCase() === value.trim().toLowerCase()) || null
   const identify = (value: string) => { let lookup = value.trim(); try { const payload = JSON.parse(lookup) as { code?: string }; lookup = payload.code || lookup } catch { /* el lector manual puede enviar el código plano */ } const product = findProduct(lookup); if (product) { setSelected(product); setError('') } else setError('No encontramos un producto con ese código.') }
-  const startCamera = async () => { if (!videoRef.current) return; setCamera(true); const reader = new BrowserMultiFormatReader(); controlsRef.current = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => { if (result) { identify(result.getText()); controlsRef.current?.stop(); setCamera(false) } }) }
+  const startCamera = async () => { if (!videoRef.current) return; setCamera(true); setError(''); try { const reader = new BrowserMultiFormatReader(); controlsRef.current = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => { if (result) { identify(result.getText()); controlsRef.current?.stop(); setCamera(false) } }) } catch { setCamera(false); setError('No se pudo acceder a la cámara. Revisa los permisos del navegador o escribe el código manualmente.') } }
   useEffect(() => () => { controlsRef.current?.stop() }, [])
   const confirm = async () => { if (!selected) return; if (mode === 'Salida' && quantity > selected.quantity) { setError(`Stock insuficiente. Disponible: ${selected.quantity}`); return } if (continuous) { setQueue((items) => [...items, { product: selected, quantity }]); setSelected(null); setCode(''); setQuantity(1); return } if (await onConfirm(selected.id, mode, quantity, selected.dependency, destination, reason, supplier, 'Registro realizado desde escáner')) onClose() }
   const confirmQueue = async () => { for (const item of queue) await onConfirm(item.product.id, mode, item.quantity, item.product.dependency, destination, reason, supplier, 'Movimiento continuo'); onClose() }

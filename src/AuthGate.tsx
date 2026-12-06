@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react'
+import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth'
+import { Boxes, LoaderCircle, LockKeyhole, LogIn, Mail, ShieldCheck } from 'lucide-react'
+import App from './App'
+import { setAuthTokenProvider } from './api'
+import { auth, firebaseConfigured } from './firebase'
+
+const ROLE_LABELS: Record<string, string> = {
+  Administrador: 'Administrador',
+  Supervisor: 'Supervisor',
+  Supervisora: 'Supervisor',
+  Operador: 'Operador',
+  Consulta: 'Consulta'
+}
+
+function friendlyError(code: string): string {
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return 'Correo o contraseña incorrectos. Inténtalo de nuevo.'
+    case 'auth/too-many-requests':
+      return 'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.'
+    case 'auth/user-disabled':
+      return 'Esta cuenta está deshabilitada. Contacta a tu administrador.'
+    case 'auth/network-request-failed':
+      return 'Sin conexión con el servicio de autenticación. Revisa tu red.'
+    default:
+      return 'No se pudo iniciar sesión. Inténtalo de nuevo.'
+  }
+}
+
+function LoginView() {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!auth) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password)
+    } catch (err) {
+      setError(friendlyError((err as { code?: string })?.code || ''))
+    } finally { setBusy(false) }
+  }
+
+  const resetPassword = async () => {
+    if (!auth) return
+    setError(''); setNotice('')
+    if (!email.trim()) { setError('Escribe tu correo arriba y luego pulsa «Recuperar contraseña».'); return }
+    try {
+      await sendPasswordResetEmail(auth, email.trim())
+      setNotice('Te enviamos un correo para restablecer tu contraseña.')
+    } catch (err) {
+      setError(friendlyError((err as { code?: string })?.code || ''))
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-card" aria-labelledby="auth-title">
+        <div className="auth-brand"><span className="brand-mark"><Boxes size={20} /></span><span>NEXO</span></div>
+        <span className="eyebrow">Vendors, S.A. · Acceso seguro</span>
+        <h1 id="auth-title">Iniciar sesión</h1>
+        <p className="auth-subtitle">Usa la cuenta corporativa asignada por tu administrador.</p>
+        <form onSubmit={submit} className="auth-form">
+          <label><Mail size={15} /> Correo electrónico
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="nombre@vendedores.site" />
+          </label>
+          <label><LockKeyhole size={15} /> Contraseña
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" placeholder="••••••••" />
+          </label>
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          {notice && <div className="auth-notice" role="status">{notice}</div>}
+          <button type="submit" className="button primary auth-submit" disabled={busy}>
+            {busy ? <LoaderCircle size={17} className="auth-spin" /> : <LogIn size={17} />} {busy ? 'Verificando…' : 'Entrar al panel'}
+          </button>
+        </form>
+        <button type="button" className="auth-link" onClick={resetPassword}>Recuperar contraseña</button>
+        <p className="auth-foot"><ShieldCheck size={14} /> Autenticación protegida por Firebase. ¿Sin cuenta? Solicítala a tu administrador.</p>
+      </section>
+    </main>
+  )
+}
+
+function ConfigError() {
+  return (
+    <main className="auth-shell">
+      <section className="auth-card" aria-labelledby="auth-config-title">
+        <div className="auth-brand"><span className="brand-mark"><Boxes size={20} /></span><span>NEXO</span></div>
+        <h1 id="auth-config-title">Firebase aún no está conectado</h1>
+        <p className="auth-subtitle">El panel permanece cerrado hasta que conectes tu proyecto de Firebase:</p>
+        <ol className="auth-steps">
+          <li>En Firebase Console abre <strong>Configuración del proyecto</strong> y tu app web.</li>
+          <li>Copia <strong>`.env.example` a `.env`</strong> y completa `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` y `VITE_FIREBASE_APP_ID`.</li>
+          <li>Define también `FIREBASE_PROJECT_ID` y `FIREBASE_BOOTSTRAP_ADMIN_EMAIL` para la API.</li>
+          <li>Reinicia con <code>npm run dev:full</code>.</li>
+        </ol>
+        <p className="auth-foot">Consejo: estos valores son identificadores de tu proyecto web, no claves de servidor. Nunca subas el servicio de cuenta ni el `.env` al repositorio.</p>
+      </section>
+    </main>
+  )
+}
+
+function AuthSession() {
+  const firebaseAuth = auth
+  const [user, setUser] = useState<User | null>(null)
+  const [roleLabel, setRoleLabel] = useState('Consulta')
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!firebaseAuth) { setLoading(false); return }
+    setAuthTokenProvider(async () => {
+      const current = firebaseAuth.currentUser
+      return current ? current.getIdToken() : null
+    })
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (next) => {
+      setUser(next)
+      setLoading(false)
+      if (!next) { setRoleLabel('Consulta'); setAuthTokenProvider(null); return }
+      setAuthTokenProvider(async () => next.getIdToken())
+      next.getIdTokenResult()
+        .then((result) => {
+          const claim = typeof result.claims.nexo_role === 'string' ? result.claims.nexo_role : ''
+          setRoleLabel(ROLE_LABELS[claim] || 'Consulta')
+        })
+        .catch(() => setRoleLabel('Consulta'))
+      // El rol autoritativo lo aplica el servidor (incluye la cuenta bootstrap admin).
+      next.getIdToken()
+        .then((token) => fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } }))
+        .then((res) => (res.ok ? res.json() : null))
+        .then((me) => { if (me?.role && ROLE_LABELS[me.role]) setRoleLabel(ROLE_LABELS[me.role]) })
+        .catch(() => { /* se conserva el rol del claim */ })
+    }, () => setLoading(false))
+    return () => { unsubscribe(); setAuthTokenProvider(null) }
+  }, [])
+
+  if (loading) {
+    return <main className="auth-shell"><div className="auth-loading" role="status"><LoaderCircle size={26} className="auth-spin" /> Verificando tu sesión…</div></main>
+  }
+  if (!user) return <LoginView />
+
+  const label = user.displayName?.trim() || user.email?.split('@')[0] || 'Usuario'
+  return (
+    <App
+      userName={label}
+      userEmail={user.email || ''}
+      roleLabel={roleLabel}
+      onLogout={() => { if (firebaseAuth) void signOut(firebaseAuth) }}
+    />
+  )
+}
+
+export default function AuthGate() {
+  if (!firebaseConfigured || !auth) return <ConfigError />
+  return <AuthSession />
+}
