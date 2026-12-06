@@ -3,5 +3,8 @@ dist/
 .env
 .env.*
 !.env.example
+*firebase-service-account*.json
+firebase-adminsdk*.json
+service-account*.json
 data/inventory.json
 data/inventory.json.tmp

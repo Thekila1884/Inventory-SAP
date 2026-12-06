@@ -3,6 +3,10 @@
 .auth-brand{display:flex;align-items:center;gap:10px;font:800 19px Manrope;color:var(--navy);letter-spacing:.04em;margin-bottom:20px}
 .auth-card h1{font:800 26px Manrope;color:#223654;margin:6px 0 8px}
 .auth-subtitle{font-size:13px;line-height:1.6;color:#52657f;margin:0 0 20px}
+.auth-google{height:44px;justify-content:center;font-size:14px;width:100%}
+.auth-google:disabled{opacity:.65;cursor:wait}
+.auth-divider{display:flex;align-items:center;gap:12px;color:#7b879b;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin:18px 0 4px}
+.auth-divider::before,.auth-divider::after{content:"";flex:1;height:1px;background:var(--line)}
 .auth-form{display:flex;flex-direction:column;gap:14px}
 .auth-form label{display:flex;flex-direction:column;gap:7px;font-size:12px;color:#3d4f6d;font-weight:600}
 .auth-form label svg{color:#7b93b8}

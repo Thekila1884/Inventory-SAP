@@ -7,12 +7,14 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { generateKeyPairSync, sign } from 'node:crypto'
+import { createDataStore, mapProductDoc } from '../dataStore.mjs'
+import { adminCredentialSource, hasAdminCredentialsConfig } from '../firebaseAdmin.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const PROJECT = 'test-project'
 const ADMIN_EMAIL = 'admin@vendedores.site'
 
-let base, serverProcess, jwksServer, privateKey, publicJwk, tmpRoot
+let base, serverProcess, jwksServer, privateKey, publicJwk, tmpRoot, jwksUrl
 
 const freePort = () => new Promise((resolve) => {
   const probe = createServer()
@@ -43,6 +45,8 @@ before(async () => {
   tmpRoot = mkdtempSync(join(tmpdir(), 'nexo-test-'))
   mkdirSync(join(tmpRoot, 'data'), { recursive: true })
   copyFileSync(join(root, 'server.mjs'), join(tmpRoot, 'server.mjs'))
+  copyFileSync(join(root, 'dataStore.mjs'), join(tmpRoot, 'dataStore.mjs'))
+  copyFileSync(join(root, 'firebaseAdmin.mjs'), join(tmpRoot, 'firebaseAdmin.mjs'))
   const seedDb = {
     products: [{ id: 1, code: 'PRD-0001', name: 'Monitor', category: 'Tecnología', quantity: 48, minimum: 15, location: 'Almacén', dependency: 'Administración', updated: 'Hoy', status: 'En stock', brand: 'Dell', unit: 'Unidad', cost: 10, barcode: 'PRD-0001' }],
     users: [{ id: 1, firstName: 'Ana', lastName: 'Admin', username: 'aadmin', email: 'ana@privado.example', phone: '111', role: 'Administrador', dependency: 'Administración', status: 'Activo', createdAt: '2026-01-01' }],
@@ -57,11 +61,12 @@ before(async () => {
   jwksServer = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' }); res.end(JSON.stringify({ keys: [publicJwk] })) })
   await new Promise((r) => jwksServer.listen(0, '127.0.0.1', r))
   const jwksPort = jwksServer.address().port
+  jwksUrl = `http://127.0.0.1:${jwksPort}/certs`
 
   const apiPort = await freePort()
   base = `http://127.0.0.1:${apiPort}`
   serverProcess = spawn(process.execPath, [join(tmpRoot, 'server.mjs')], {
-    env: { ...process.env, API_PORT: String(apiPort), API_HOST: '127.0.0.1', FIREBASE_PROJECT_ID: PROJECT, FIREBASE_JWKS_URL: `http://127.0.0.1:${jwksPort}/certs`, FIREBASE_BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, CORS_ORIGINS: 'http://localhost:5173', ALLOW_UNAUTHENTICATED_LOCAL: '' },
+    env: { ...process.env, API_PORT: String(apiPort), API_HOST: '127.0.0.1', DATA_STORE: 'json', FIREBASE_PROJECT_ID: PROJECT, FIREBASE_JWKS_URL: jwksUrl, FIREBASE_BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, CORS_ORIGINS: 'http://localhost:5173', ALLOW_UNAUTHENTICATED_LOCAL: '' },
     stdio: ['ignore', 'pipe', 'pipe']
   })
   for (let i = 0; i < 50; i++) {
@@ -181,5 +186,53 @@ describe('Etapa A · movimientos e integridad (C3)', () => {
     const product = boot.data.products.find((p) => p.id === id)
     assert.equal(product.quantity, 200)
     assert.equal(boot.data.movements.filter((m) => m.productId === id).length, 10)
+  })
+})
+
+describe('Etapa B (solo Firebase) · mapeos, credenciales y selección de almacén', () => {
+  const CRED_KEYS = ['FIREBASE_SERVICE_ACCOUNT_JSON', 'FIREBASE_SERVICE_ACCOUNT_BASE64', 'FIREBASE_SERVICE_ACCOUNT_PATH', 'GOOGLE_APPLICATION_CREDENTIALS', 'DATA_STORE']
+  const withEnv = async (overrides, fn) => {
+    const saved = {}
+    for (const k of CRED_KEYS) { saved[k] = process.env[k]; delete process.env[k] }
+    for (const [k, v] of Object.entries(overrides)) process.env[k] = v
+    try { await fn() } finally {
+      for (const k of CRED_KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k] }
+    }
+  }
+
+  it('mapProductDoc deriva el estado y conserva los campos de la API', () => {
+    const mapped = mapProductDoc({ id: 5, code: 'P1', barcode: 'P1', name: 'X', brand: 'B', unit: 'Unidad', cost: 12.5, quantity: 2, minimum: 5, location: 'L', category: 'Tecnología', dependency: 'Operaciones', updated: '2026-01-01', _codeLower: 'p1' })
+    assert.equal(mapped.category, 'Tecnología'); assert.equal(mapped.dependency, 'Operaciones')
+    assert.equal(mapped.status, 'Stock bajo'); assert.equal(mapped.cost, 12.5)
+    assert.equal(mapped._codeLower, undefined)
+  })
+
+  it('sin credenciales ni fallback local el almacén no está configurado (503)', async () => {
+    await withEnv({}, async () => {
+      const store = createDataStore({ root: '.', allowJsonFallback: false })
+      assert.equal(store.mode, 'unconfigured')
+      await assert.rejects(() => store.bootstrap(), (err) => err.status === 503)
+    })
+  })
+
+  it('DATA_STORE=firestore selecciona el almacén Firestore', async () => {
+    await withEnv({ DATA_STORE: 'firestore' }, async () => {
+      assert.equal(createDataStore({ root: '.', allowJsonFallback: false }).mode, 'firestore')
+    })
+  })
+
+  it('detecta la fuente de credenciales Admin sin cargar el SDK', async () => {
+    await withEnv({}, async () => {
+      assert.equal(adminCredentialSource(), null)
+      assert.equal(hasAdminCredentialsConfig(), false)
+    })
+    await withEnv({ FIREBASE_SERVICE_ACCOUNT_BASE64: 'e30=' }, async () => {
+      assert.equal(adminCredentialSource(), 'base64')
+      assert.equal(hasAdminCredentialsConfig(), true)
+    })
+    await withEnv({ FIREBASE_SERVICE_ACCOUNT_PATH: '/ruta/que/no/existe.json' }, async () => {
+      assert.equal(adminCredentialSource(), 'missing-path')
+      assert.equal(hasAdminCredentialsConfig(), false)
+    })
   })
 })

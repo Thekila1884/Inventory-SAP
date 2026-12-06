@@ -1,8 +1,8 @@
 import { createServer } from 'node:http'
 import { verify as cryptoVerify, createPublicKey } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createDataStore, HttpError } from './dataStore.mjs'
 
 /*
  * Nexo API — Etapa A (perímetro de seguridad)
@@ -11,53 +11,36 @@ import { fileURLToPath } from 'node:url'
  * - Autorización por claim `nexo_role` (Administrador|Supervisor|Operador|Consulta);
  *   por defecto el menor privilegio (Consulta). Primera cuenta admin: FIREBASE_BOOTSTRAP_ADMIN_EMAIL.
  * - Desarrollo local sin Firebase: ALLOW_UNAUTHENTICATED_LOCAL=1 únicamente si API_HOST es loopback.
- * - Persistencia JSON (temporal): la lectura/escritura se hace DESPUÉS de leer el body y sin
- *   awaits intermedios, cerrando la ventana de condición de carrera en un único proceso.
- *   La Etapa B (Supabase/PostgreSQL transaccional) elimina esta limitación por completo.
+ * - Persistencia (Etapa B, solo Firebase): Firestore vía Admin SDK solo en servidor;
+ *   movimientos transaccionales. El modo JSON queda solo para desarrollo/tests
+ *   (ver dataStore.mjs y firestore.rules).
  */
 
 const root = dirname(fileURLToPath(import.meta.url))
 // Carga .env si existe (sin sobrescribir variables ya presentes en el entorno).
 try { process.loadEnvFile(join(root, '.env')) } catch { /* sin .env: se usan solo variables del entorno */ }
-const dataPath = join(root, 'data', 'inventory.json')
-mkdirSync(dirname(dataPath), { recursive: true })
-
-const seed = {
-  products: [
-    { id: 1, code: 'PRD-0001', name: 'Monitor Dell 24”', category: 'Tecnología', quantity: 48, minimum: 15, location: 'Almacén central', dependency: 'Administración', updated: 'Hoy, 10:42', status: 'En stock', brand: 'Dell', unit: 'Unidad', cost: 245, barcode: 'PRD-0001' },
-    { id: 2, code: 'PRD-0028', name: 'Silla ergonómica Pro', category: 'Mobiliario', quantity: 12, minimum: 20, location: 'Almacén central', dependency: 'Recursos Humanos', updated: 'Hoy, 09:18', status: 'Stock bajo', brand: 'Ergo', unit: 'Unidad', cost: 180, barcode: 'PRD-0028' },
-    { id: 3, code: 'PRD-0114', name: 'Resma papel carta', category: 'Papelería', quantity: 0, minimum: 50, location: 'Bodega norte', dependency: 'Operaciones', updated: 'Ayer, 16:30', status: 'Agotado', brand: 'PapelPlus', unit: 'Paquete', cost: 6.5, barcode: 'PRD-0114' },
-    { id: 4, code: 'PRD-0087', name: 'Teclado inalámbrico', category: 'Tecnología', quantity: 86, minimum: 25, location: 'Almacén central', dependency: 'Tecnología', updated: 'Ayer, 14:05', status: 'En stock', brand: 'Logitech', unit: 'Unidad', cost: 34, barcode: 'PRD-0087' },
-    { id: 5, code: 'PRD-0201', name: 'Kit de herramientas', category: 'Mantenimiento', quantity: 7, minimum: 10, location: 'Bodega sur', dependency: 'Mantenimiento', updated: '12 Jun, 11:20', status: 'Stock bajo', brand: 'Stanley', unit: 'Kit', cost: 75, barcode: 'PRD-0201' }
-  ],
-  users: [{ id: 1, firstName: 'Juan', lastName: 'Delgado', username: 'jdelgado', email: 'juan@acme.co', phone: '+57 300 555 0101', role: 'Administrador', dependency: 'Administración', status: 'Activo', createdAt: '2026-01-08' }],
-  dependencies: ['Administración', 'Tecnología', 'Operaciones', 'Mantenimiento'].map((name, index) => ({ id: index + 1, name, code: `DEP-${String(index + 1).padStart(3, '0')}`, description: 'Dependencia operativa', responsible: 'Responsable asignado', location: 'Sede principal', phone: '', email: '', status: 'Activo', createdAt: '2026-01-08' })),
-  categories: [{ id: 1, name: 'Tecnología', code: 'CAT-001', description: 'Equipos y periféricos', status: 'Activo' }, { id: 2, name: 'Mobiliario', code: 'CAT-002', description: 'Muebles de oficina', status: 'Activo' }, { id: 3, name: 'Papelería', code: 'CAT-003', description: 'Consumibles de oficina', status: 'Activo' }],
-  suppliers: [{ id: 1, name: 'Tech Supply', company: 'Tech Supply S.A.', phone: '', email: 'ventas@techsupply.co', address: '', contact: 'Mariana Gil', status: 'Activo' }],
-  movements: []
-}
-
-if (!existsSync(dataPath)) writeFileSync(dataPath, JSON.stringify(seed, null, 2), { mode: 0o600 })
-const readDb = () => {
-  try { return JSON.parse(readFileSync(dataPath, 'utf8')) }
-  catch (error) { console.error('[nexo] No se pudo leer la base de datos local:', error.message); throw new HttpError(500, 'Error interno del servidor') }
-}
-const writeDb = (db) => { const temporaryPath = `${dataPath}.tmp`; writeFileSync(temporaryPath, JSON.stringify(db, null, 2), { mode: 0o600 }); renameSync(temporaryPath, dataPath) }
-
 /* ---------------- Configuración y seguridad ---------------- */
 
 const host = process.env.API_HOST || '127.0.0.1'
 const port = Number(process.env.API_PORT || 8787)
 const allowedOrigins = new Set((process.env.CORS_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173').split(',').map((o) => o.trim()).filter(Boolean))
+// En Vercel, autoriza automáticamente el dominio de producción y el de cada despliegue.
+for (const v of [process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_URL]) {
+  if (v) allowedOrigins.add(`https://${v.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`)
+}
 const FIREBASE_PROJECT_ID = (process.env.FIREBASE_PROJECT_ID || '').trim()
 const FIREBASE_JWKS_URL = process.env.FIREBASE_JWKS_URL || 'https://www.googleapis.com/service_accounts/certificates'
 const BOOTSTRAP_ADMIN_EMAIL = (process.env.FIREBASE_BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase()
+// Arranque de una sola organización: si vale '1' y aún no hay ningún perfil en Firestore,
+// la primera cuenta autenticada recibe Administrador (y queda registrada al instante).
+// Úsalo solo en el primer inicio; después define FIREBASE_BOOTSTRAP_ADMIN_EMAIL y vuelve a 0.
+const FIRST_USER_ADMIN = (process.env.FIREBASE_FIRST_USER_ADMIN || '').trim() === '1'
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost'])
 const LOCAL_DEV_MODE = !FIREBASE_PROJECT_ID && process.env.ALLOW_UNAUTHENTICATED_LOCAL === '1' && LOOPBACK_HOSTS.has(host)
 const ROLES = ['Administrador', 'Supervisor', 'Operador', 'Consulta']
 const WRITE_ROLES = new Set(['Administrador', 'Supervisor', 'Operador'])
 
-class HttpError extends Error { constructor(status, message) { super(message); this.status = status } }
+const store = createDataStore({ root, allowJsonFallback: LOCAL_DEV_MODE })
 const invalid = (message) => { throw new HttpError(400, message) }
 
 let jwksCache = { keys: [], expires: 0 }
@@ -106,7 +89,17 @@ async function authenticate(request) {
     const header = request.headers.authorization || ''
     const match = /^Bearer\s+(.+)$/i.exec(header)
     if (!match) throw new HttpError(401, 'Se requiere autenticación')
-    return verifyFirebaseToken(match[1].trim())
+    const identity = await verifyFirebaseToken(match[1].trim())
+    if (identity.role === 'Consulta' && FIRST_USER_ADMIN && store.mode === 'firestore') {
+      try {
+        if (!(await store.hasAnyAuthProfile())) {
+          const promoted = { ...identity, role: 'Administrador' }
+          await store.ensureAuthProfile(promoted)
+          return promoted
+        }
+      } catch (error) { console.error('[nexo] No se pudo verificar el primer administrador:', error.message) }
+    }
+    return identity
   }
   if (LOCAL_DEV_MODE) return { sub: 'local-dev', email: '', name: 'Desarrollo local', role: 'Administrador', localDev: true }
   throw new HttpError(503, 'La autenticación no está configurada en el servidor')
@@ -255,16 +248,13 @@ const readBody = async (request) => {
   catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, 'JSON inválido') }
 }
 
-const nextId = (items) => items.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1
-const statusFor = (quantity, minimum) => quantity === 0 ? 'Agotado' : quantity < minimum ? 'Stock bajo' : 'En stock'
-
 function bootstrapForRole(db, role) {
   if (role !== 'Consulta') return db
   const strip = (rows) => rows.map(({ email, phone, ...rest }) => rest)
   return { ...db, users: strip(db.users || []), suppliers: strip(db.suppliers || []), dependencies: strip(db.dependencies || []) }
 }
 
-const server = createServer(async (request, response) => {
+export const handler = async (request, response) => {
   const origin = request.headers.origin
   try {
     if (request.method === 'OPTIONS') {
@@ -292,19 +282,14 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/bootstrap') {
-      return json(response, 200, bootstrapForRole(readDb(), identity.role), origin)
+      return json(response, 200, bootstrapForRole(await store.bootstrap(), identity.role), origin)
     }
 
     if (request.method === 'POST' && parts[0] === 'api' && parts[1] === 'products') {
       requireWrite(identity)
       const input = await readBody(request)
       const clean = sanitizeProduct(input)
-      const db = readDb() // lectura posterior al body: sin awaits hasta escribir (juego único proceso)
-      const id = nextId(db.products)
-      const code = clean.code || `PRD-${String(id).padStart(4, '0')}`
-      if (db.products.some((p) => p.code === code || p.barcode === (clean.barcode || code))) throw new HttpError(409, 'Ya existe un producto con ese código o código de barras')
-      const product = { ...clean, id, code, barcode: clean.barcode || code, status: statusFor(clean.quantity, clean.minimum), updated: new Date().toISOString() }
-      db.products.unshift(product); writeDb(db)
+      const product = await store.createProduct(clean)
       return json(response, 201, product, origin)
     }
 
@@ -317,13 +302,7 @@ const server = createServer(async (request, response) => {
       const recordInput = plainObject(input.record)
       if (!recordInput) invalid('El campo «record» es obligatorio')
       const clean = sanitizeEntity(collection, recordInput)
-      const db = readDb()
-      const duplicate =
-        (collection === 'users' && db.users.some((u) => u.username?.toLowerCase() === clean.username.toLowerCase() || u.email?.toLowerCase() === clean.email.toLowerCase())) ||
-        (clean.code && db[collection].some((r) => r.code === clean.code))
-      if (duplicate) throw new HttpError(409, 'Ya existe un registro con ese usuario, correo o código')
-      const record = { ...clean, id: nextId(db[collection]), createdAt: new Date().toISOString().slice(0, 10) }
-      db[collection].unshift(record); writeDb(db)
+      const record = await store.createEntity(collection, clean)
       return json(response, 201, record, origin)
     }
 
@@ -331,23 +310,8 @@ const server = createServer(async (request, response) => {
       requireWrite(identity)
       const input = await readBody(request)
       const clean = sanitizeMovement(input)
-      const db = readDb()
-      const product = db.products.find((item) => item.id === clean.productId)
-      if (!product) throw new HttpError(404, 'Producto no encontrado')
-      if (clean.type === 'Salida' && clean.quantity > product.quantity) throw new HttpError(409, `Stock insuficiente: ${product.quantity} disponibles`)
-      const previousStock = product.quantity
-      const nextStock = clean.type === 'Entrada' ? previousStock + clean.quantity : clean.type === 'Salida' ? previousStock - clean.quantity : previousStock
-      product.quantity = nextStock; product.status = statusFor(nextStock, product.minimum); product.updated = new Date().toISOString()
-      if (clean.type === 'Transferencia' && clean.destination) product.dependency = clean.destination
-      const movement = {
-        id: `MOV-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        ...clean,
-        product: product.name, code: product.code, previousStock, nextStock,
-        user: identity.localDev ? 'Desarrollo local (sin autenticación)' : (identity.name || identity.email || identity.sub),
-        date: new Date().toISOString()
-      }
-      db.movements.unshift(movement); writeDb(db)
-      return json(response, 201, { movement, product }, origin)
+      const result = await store.createMovement(clean, identity)
+      return json(response, 201, result, origin)
     }
 
     return json(response, 404, { error: 'Ruta no encontrada' }, origin)
@@ -356,6 +320,12 @@ const server = createServer(async (request, response) => {
     console.error('[nexo] Error interno:', error)
     return json(response, 500, { error: 'Error interno del servidor' }, origin)
   }
-})
+}
 
-server.listen(port, host, () => console.log(`Nexo API escuchando en http://${host}:${port} | auth: ${FIREBASE_PROJECT_ID ? 'Firebase' : LOCAL_DEV_MODE ? 'SOLO desarrollo local sin autenticación' : 'NO configurada (rutas protegidas devolverán 503)'}`))
+const storeLabel = store.mode === 'firestore' ? 'Firestore' : store.mode === 'json' ? 'JSON local (desarrollo)' : 'NO configurada (datos devolverán 503)'
+// Solo escucha como servidor HTTP cuando se ejecuta directamente (node server.mjs).
+// En Vercel se importa `handler` como función serverless (ver api/[...path].mjs).
+const isMainModule = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isMainModule) {
+  createServer(handler).listen(port, host, () => console.log(`Nexo API escuchando en http://${host}:${port} | auth: ${FIREBASE_PROJECT_ID ? 'Firebase' : LOCAL_DEV_MODE ? 'SOLO desarrollo local sin autenticación' : 'NO configurada (rutas protegidas devolverán 503)'} | datos: ${storeLabel}`))
+}

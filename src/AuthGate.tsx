@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth'
-import { Boxes, LoaderCircle, LockKeyhole, LogIn, Mail, ShieldCheck } from 'lucide-react'
+import { GoogleAuthProvider, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth'
+import { Boxes, Globe, LoaderCircle, LockKeyhole, LogIn, Mail, ShieldCheck } from 'lucide-react'
 import App from './App'
 import { setAuthTokenProvider } from './api'
 import { auth, firebaseConfigured } from './firebase'
@@ -25,6 +25,14 @@ function friendlyError(code: string): string {
       return 'Esta cuenta está deshabilitada. Contacta a tu administrador.'
     case 'auth/network-request-failed':
       return 'Sin conexión con el servicio de autenticación. Revisa tu red.'
+    case 'auth/operation-not-allowed':
+      return 'Este método de acceso no está habilitado en Firebase. Actívalo en Authentication → Sign-in method (Google o Correo/contraseña).'
+    case 'auth/popup-closed-by-user':
+      return 'Se cerró la ventana de acceso con Google. Inténtalo de nuevo.'
+    case 'auth/popup-blocked':
+      return 'El navegador bloqueó la ventana de acceso con Google. Permite las ventanas emergentes e inténtalo de nuevo.'
+    case 'auth/unauthorized-domain':
+      return 'Este dominio no está autorizado en Firebase. Añádelo en Authentication → Settings → Authorized domains.'
     default:
       return 'No se pudo iniciar sesión. Inténtalo de nuevo.'
   }
@@ -43,6 +51,18 @@ function LoginView() {
     setBusy(true); setError(''); setNotice('')
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password)
+    } catch (err) {
+      setError(friendlyError((err as { code?: string })?.code || ''))
+    } finally { setBusy(false) }
+  }
+
+  const signInWithGoogle = async () => {
+    if (!auth) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const provider = new GoogleAuthProvider()
+      provider.setCustomParameters({ prompt: 'select_account' })
+      await signInWithPopup(auth, provider)
     } catch (err) {
       setError(friendlyError((err as { code?: string })?.code || ''))
     } finally { setBusy(false) }
@@ -67,6 +87,10 @@ function LoginView() {
         <span className="eyebrow">Vendors, S.A. · Acceso seguro</span>
         <h1 id="auth-title">Iniciar sesión</h1>
         <p className="auth-subtitle">Usa la cuenta corporativa asignada por tu administrador.</p>
+        <button type="button" className="button secondary auth-google" onClick={signInWithGoogle} disabled={busy}>
+          {busy ? <LoaderCircle size={17} className="auth-spin" /> : <Globe size={17} />} Continuar con Google
+        </button>
+        <div className="auth-divider" aria-hidden="true"><span>o con correo</span></div>
         <form onSubmit={submit} className="auth-form">
           <label><Mail size={15} /> Correo electrónico
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="nombre@vendedores.site" />

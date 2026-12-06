@@ -1,0 +1,78 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+
+/*
+ * Inicialización perezosa del Firebase Admin SDK (solo servidor).
+ * El import de `firebase-admin` es dinámico para que el modo JSON
+ * (desarrollo/tests) no dependa del paquete ni de credenciales.
+ *
+ * Credenciales admitidas (por orden):
+ *  1. FIREBASE_SERVICE_ACCOUNT_JSON      — JSON completo de la cuenta de servicio.
+ *  2. FIREBASE_SERVICE_ACCOUNT_BASE64    — el mismo JSON en base64 (útil en hosting).
+ *  3. FIREBASE_SERVICE_ACCOUNT_PATH      — ruta a un archivo JSON (relativa a la raíz del proyecto).
+ *  4. GOOGLE_APPLICATION_CREDENTIALS     — ADC estándar de Google Cloud.
+ * La cuenta de servicio es un secreto total: solo en servidor, nunca en git ni en el frontend.
+ */
+
+export class AdminNotConfiguredError extends Error {
+  constructor(message) { super(message); this.status = 503 }
+}
+
+export function adminCredentialSource() {
+  if ((process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim()) return 'json'
+  if ((process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || '').trim()) return 'base64'
+  const path = (process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()
+  if (path) return existsSync(path) || existsSync(join(process.cwd(), path)) ? 'path' : 'missing-path'
+  return null
+}
+
+export const hasAdminCredentialsConfig = () => adminCredentialSource() !== null && adminCredentialSource() !== 'missing-path'
+
+function normalizeServiceAccount(raw) {
+  const sa = typeof raw === 'string' ? JSON.parse(raw) : raw
+  if (!sa || typeof sa !== 'object' || !sa.project_id || !sa.client_email || !sa.private_key) {
+    throw new AdminNotConfiguredError('La credencial de Firebase Admin no es válida')
+  }
+  return { ...sa, private_key: String(sa.private_key).replace(/\\n/g, '\n') }
+}
+
+function loadServiceAccount() {
+  const inlineJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim()
+  if (inlineJson) return normalizeServiceAccount(inlineJson)
+  const base64 = (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || '').trim()
+  if (base64) return normalizeServiceAccount(Buffer.from(base64, 'base64').toString('utf8'))
+  const configuredPath = (process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()
+  if (configuredPath) {
+    const resolved = isAbsolute(configuredPath) ? configuredPath : join(process.cwd(), configuredPath)
+    if (!existsSync(resolved)) throw new AdminNotConfiguredError('No se encontró el archivo de la cuenta de servicio de Firebase')
+    return normalizeServiceAccount(readFileSync(resolved, 'utf8'))
+  }
+  return null
+}
+
+let dbPromise = null
+
+export async function getDb() {
+  if (!dbPromise) {
+    dbPromise = (async () => {
+      const [{ initializeApp, getApps, cert }, { getFirestore }] = await Promise.all([
+        import('firebase-admin/app'),
+        import('firebase-admin/firestore')
+      ])
+      const serviceAccount = loadServiceAccount()
+      const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || serviceAccount?.project_id || ''
+      const app = getApps()[0] || initializeApp(
+        serviceAccount
+          ? { credential: cert(serviceAccount), projectId }
+          : { projectId: projectId || undefined }
+      )
+      return getFirestore(app)
+    })().catch((error) => {
+      dbPromise = null
+      if (error instanceof AdminNotConfiguredError) throw error
+      console.error('[nexo] No se pudo inicializar Firebase Admin:', error.message)
+      throw new AdminNotConfiguredError('La base de datos de Firebase no está configurada en el servidor')
+    })
+  }
+  return dbPromise
+}

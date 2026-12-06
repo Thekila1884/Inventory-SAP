@@ -436,3 +436,71 @@ prueba nunca tocó `data/inventory.json`).
    el proyecto, por lo que no se pudo probar un login real contra tu proyecto.
 5. Siguiente paso tras (1)–(3) verificados: arrancar la **Etapa B**: esquema Supabase,
    perfiles por `firebase_uid`, y retirada del JSON.
+
+---
+
+## 11. Etapa B — Supabase (implementada en código, pendiente de activar con tu proyecto)
+
+**Diseño aplicado:** el navegador nunca accede directo a Supabase. La API verifica Firebase
+(Etapa A) y usa la clave `service_role` **solo en servidor** vía PostgREST; las tablas tienen
+RLS activado sin políticas para `anon`/`authenticated`. Los movimientos usan la función
+transaccional `record_movement` (bloqueo `FOR UPDATE`, validación de stock, actualización y
+registro en un paso): esto cierra por completo el hallazgo C3 también con varios procesos.
+
+| Archivo | Contenido |
+|---|---|
+| `supabase/schema.sql` | Tablas `categories`, `dependencies`, `suppliers`, `app_users` (directorio), `auth_profiles` (espejo de identidad Firebase), `products` (FK a categoría/dependencia/proveedor, `CHECK quantity>=0`, únicos en código/barra/usuario/correo), `movements` (inmutable, FK a producto y a `auth_profiles`), índices, RLS denegando acceso directo, triggers `updated_at` y función `record_movement` |
+| `supabase/seed.sql` | Datos demo idempotentes equivalentes al JSON actual (con «Recursos Humanos» y «Mantenimiento» ya como registros maestros) |
+| `supabase/README.md` | Activación paso a paso: ejecutar SQL, copiar URL + `service_role` al `.env` del servidor, `db:check` |
+| `dataStore.mjs` | Capa de persistencia intercambiable: Supabase (PostgREST con mapeos fila→API) o JSON legado (solo desarrollo/tests). Sin configurar → 503 fail-closed |
+| `server.mjs` | Rutas delegan en el store; el arranque imprime `datos: Supabase` (sin secretos) |
+| `scripts/check-supabase.mjs` (`npm run db:check`) | Diagnóstico de conexión sin imprimir claves: detecta variables faltantes, clave rechazada o tabla ausente («ejecuta schema.sql») |
+
+**Verificación:** `npm test` ✅ **21/21** (las 15 de Etapa A en modo JSON + mapeos/selección de
+almacén + 4 contra un PostgREST simulado en memoria: bootstrap mapeado, alta resolviendo
+categoría/dependencia, duplicado→409, movimiento RPC con identidad del token y stock
+insuficiente→409) · `tsc` ✅ · `npm run build` ✅ · `npm run db:check` sin variables →
+mensaje claro y salida 2 ✅. **No ejecutado aún:** el `schema.sql` contra un PostgreSQL real
+(no hay ninguno disponible en este entorno) ni login real contra tu Firebase/Supabase: en el
+momento de esta ejecución seguía sin existir `.env` en el proyecto.
+
+**Para activar (tuyos, 5 minutos):** crea el proyecto en Supabase → SQL Editor ejecuta
+`schema.sql` (y `seed.sql` si quieres la demo) → pon `SUPABASE_URL` +
+`SUPABASE_SERVICE_ROLE_KEY` + `DATA_STORE=supabase` en `.env` → `npm run db:check` →
+`npm run dev:full`. Detalle en `supabase/README.md`.
+
+**Retirada del JSON:** cuando `db:check` y un ciclo completo (alta + entrada + salida) funcionen
+contra Supabase, se elimina el modo JSON de `dataStore.mjs` y su semilla en una limpieza posterior
+(hoy se conserva para tests/desarrollo offline). Siguiente fase natural: administración de cuentas
+(Firebase + ficha en `app_users`/`auth_profiles` unificadas) y rediseño visual V1–V5 (§5).
+
+---
+
+## 12. Corrección Etapa B′ — Solo Firebase (Firestore), sin Supabase
+
+> **Decisión posterior del propietario: usar únicamente Firebase.** La sección 11 queda como
+> antecedente histórico y **superada**: se eliminaron `supabase/`, el script de Supabase y toda
+> referencia en código. La Etapa B vigente es esta:
+
+- **Auth + datos en Firebase.** Autenticación como en la Etapa A; registros en **Firestore**,
+  accesibles solo desde la API con **Firebase Admin SDK** (credencial de cuenta de servicio en
+  servidor: `FIREBASE_SERVICE_ACCOUNT_PATH` o `_BASE64`, nunca en git ni en el navegador).
+- **`dataStore.mjs`** modes: `firestore` (transacciones Admin SDK: alta con control de duplicados,
+  movimiento con lectura→validación→actualización+registro y espejo en `authProfiles`),
+  `json` (legado tests/dev) y `unconfigured` (503 fail-closed). `firebaseAdmin.mjs` inicializa
+  perezoso con import dinámico para no acoplar el modo JSON al paquete `firebase-admin` (14.5.1).
+- **`firestore.rules`**: denegar todo acceso cliente (`allow read, write: if false`) — el Admin
+  SDK omite las reglas y la API sigue siendo el único punto de entrada. `firebase.json` apunta a
+  esas reglas para despliegue con Firebase CLI.
+- **`npm run db:check`** ahora diagnostica Firebase Admin/Firestore sin imprimir secretos.
+- **Verificación:** `npm test` ✅ **19/19** (15 Etapa A en JSON + mapeos de documentos, selección
+  de modo y detección de credenciales) · `tsc` ✅ · `npm run build` ✅ · `db:check` sin credencial
+  → mensaje claro, salida 2 ✅. Al igual que antes, la conexión real contra tu proyecto de
+  Firestore requiere tu cuenta de servicio en `.env` (no existía `.env` en esta ejecución).
+
+**Activación:** Firebase Console → *Configuración del proyecto → Cuentas de servicio → Generar
+nueva clave privada* → guarda el JSON como `firebase-service-account.json` en la raíz (gitignorado)
+→ en `.env`: `FIREBASE_SERVICE_ACCOUNT_PATH=firebase-service-account.json`, `DATA_STORE=firestore`
+→ publica `firestore.rules` (pegar en la pestaña Reglas de Firestore) → `npm run db:check` →
+`npm run db:seed` (demo, opcional) → `npm run dev:full`. Las colecciones se crean solas con los
+primeros registros. Detalle en `.env.example`.

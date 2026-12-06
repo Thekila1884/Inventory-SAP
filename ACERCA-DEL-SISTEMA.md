@@ -26,4 +26,4 @@ La página principal (`/`) presenta el sistema y su vista previa. El panel de tr
 
 ## Datos y tecnología
 
-La interfaz está desarrollada con React, TypeScript y Vite. La API local de Node.js almacena la información en `data/inventory.json`; al iniciar por primera vez, el servidor crea datos de ejemplo. Para guardar los cambios de forma persistente, inicia la aplicación con `npm run dev:full`, que ejecuta la interfaz y la API.
+La interfaz está desarrollada con React, TypeScript y Vite. Los registros se guardan en **Firebase Firestore** a través de la API (acceso solo en servidor con Firebase Admin; las reglas de Firestore deniegan el acceso directo desde el navegador) —ver `.env.example` para la cuenta de servicio y comprueba la conexión con `npm run db:check`—; la API local conserva un modo JSON (`data/inventory.json`) únicamente para desarrollo/tests sin Firebase. Para guardar los cambios de forma persistente, inicia la aplicación con `npm run dev:full`, que ejecuta la interfaz y la API.

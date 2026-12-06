@@ -1,0 +1,10 @@
+# Secretos y artefactos locales que jamás deben subir a Vercel
+.env
+.env.*
+!.env.example
+firebase-service-account.json
+*firebase-adminsdk*.json
+node_modules
+dist
+data
+.git
