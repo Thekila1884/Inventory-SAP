@@ -554,3 +554,21 @@ proveedores y dependencias destino desde los catálogos.
 **Verificación:** `npm test` ✅ **24/24** (incluye PUT/DELETE y permisos) · `tsc` ✅ ·
 `npm run build` ✅ (bundle con toggle y tokens oscuros) · humo real: API health 200 / sin token
 401 (`datos: Firestore`) y preview 200 en `/`, `/panel`, `/reset-password`.
+
+---
+
+## 15. Correcciones tras reporte en Vercel: escáner y tema oscuro completo
+
+- **Escáner:** la causa raíz era que el `<video>` solo existía tras el primer render con
+  `camera=true`, cuando el lector ya había recibido la referencia (nula). Ahora el video vive
+  siempre en el DOM (oculto hasta activar), se espera un frame antes de abrir la cámara, se
+  detiene al cerrar con ×/Cancelar, se puede **subir una foto del código** como respaldo
+  (`decodeFromImageUrl`) y al teclear aparecen **sugerencias** de productos coincidientes.
+- **Tema oscuro:** se restauraron hexadecimales de 6 dígitos corruptos por el reemplazo global
+  previo (`#fff4df` etc. habían quedado como `var(--panel)4df`, inválido) y se añadieron
+  overrides para encabezado de tabla, badges de estado (ahora compactos, `justify-self:start`),
+  títulos, textos de producto/stock, inputs/buscadores, pestañas del escáner, tiles de
+  iconos y vista previa de la landing. El badge ámbar corrupto explicaba fondos anómalos.
+- **Nota operativa:** el rol visible en Vercel depende de `FIREBASE_BOOTSTRAP_ADMIN_EMAIL`
+  en ese entorno (debe incluir el correo de la cuenta Google que inicia sesión); sin él se
+  entra como Consulta (solo lectura) aunque localmente esté asignado.
