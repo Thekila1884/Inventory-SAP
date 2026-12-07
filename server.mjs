@@ -32,10 +32,10 @@ for (const v of [process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_U
 const FIREBASE_PROJECT_ID = (process.env.FIREBASE_PROJECT_ID || '').trim()
 const FIREBASE_JWKS_URL = process.env.FIREBASE_JWKS_URL || 'https://www.googleapis.com/service_accounts/certificates'
 const BOOTSTRAP_ADMIN_EMAILS = new Set((process.env.FIREBASE_BOOTSTRAP_ADMIN_EMAIL || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
-// Arranque de una sola organización: si vale '1' y aún no hay ningún perfil en Firestore,
-// la primera cuenta autenticada recibe Administrador (y queda registrada al instante).
-// Úsalo solo en el primer inicio; después define FIREBASE_BOOTSTRAP_ADMIN_EMAIL y vuelve a 0.
-const FIRST_USER_ADMIN = (process.env.FIREBASE_FIRST_USER_ADMIN || '').trim() === '1'
+// Arranque de una sola organización: activado por defecto hasta que exista el primer perfil.
+// Solo la cuenta más antigua del proyecto puede reclamar Administrador (queda registrada
+// al instante). Desactívalo con FIREBASE_FIRST_USER_ADMIN=0 en cuanto entres la primera vez.
+const FIRST_USER_ADMIN = (process.env.FIREBASE_FIRST_USER_ADMIN || '1').trim() !== '0'
 // Correo de recuperación vía Resend (solo servidor). El dominio del remitente
 // (vendedores.site) debe estar verificado en Resend.
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim()
@@ -150,9 +150,14 @@ async function authenticate(request) {
     if (identity.role === 'Consulta' && FIRST_USER_ADMIN && store.mode === 'firestore') {
       try {
         if (!(await store.hasAnyAuthProfile())) {
-          const promoted = { ...identity, role: 'Administrador' }
-          await store.ensureAuthProfile(promoted)
-          return promoted
+          const authAdmin = await getAdminAuth()
+          const [meRecord, list] = await Promise.all([authAdmin.getUser(identity.sub), authAdmin.listUsers(1000)])
+          const earliest = list.users.reduce((min, u) => (min === null || u.creationTime < min ? u.creationTime : min), null)
+          if (meRecord.creationTime === earliest) {
+            const promoted = { ...identity, role: 'Administrador' }
+            await store.ensureAuthProfile(promoted)
+            return promoted
+          }
         }
       } catch (error) { console.error('[nexo] No se pudo verificar el primer administrador:', error.message) }
     }

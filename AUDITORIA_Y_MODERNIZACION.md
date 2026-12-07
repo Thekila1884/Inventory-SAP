@@ -572,3 +572,20 @@ proveedores y dependencias destino desde los catálogos.
 - **Nota operativa:** el rol visible en Vercel depende de `FIREBASE_BOOTSTRAP_ADMIN_EMAIL`
   en ese entorno (debe incluir el correo de la cuenta Google que inicia sesión); sin él se
   entra como Consulta (solo lectura) aunque localmente esté asignado.
+
+---
+
+## 16. QR por producto y diagnóstico del 403 al registrar entradas
+
+- **Reproducción (Firestore real, usuario temporal desechable):** `/api/me` respondió 200 con
+  rol Consulta y `POST /api/movements` (Entrada) respondió **403 «Tu rol no permite registrar
+  operaciones»** — el fallo no era la transacción sino el rol efectivo en ese entorno.
+- **Arranque del primer administrador:** si `FIREBASE_FIRST_USER_ADMIN` no está en `0` (valor
+  por defecto) y aún no hay perfiles en `authProfiles`, solo puede reclamar Administrador la
+  cuenta con `creationTime` más antiguo del proyecto (verificada con Admin SDK); el perfil se
+  crea al instante. Tras el primer acceso debe ponerse en `0` y fijarse
+  `FIREBASE_BOOTSTRAP_ADMIN_EMAIL`.
+- **QR por producto:** botón QR en cada fila de Inventario/Productos que genera al momento el
+  QR (payload JSON `{id, code, name}`, el mismo que lee el escáner) y lo muestra con código de
+  barras y descarga PNG — también aparece automáticamente al crear un producto. La tarjeta del
+  QR fuerza fondo blanco para que el código sea legible en tema oscuro.

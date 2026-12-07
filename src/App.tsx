@@ -184,6 +184,13 @@ function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }:
   const closeProductModal = () => { setModalOpen(false); setEditingProduct(null) }
   const openEditProduct = (product: Product) => { setEditingProduct(product); setModalOpen(true) }
 
+  const showProductQr = async (product: Product) => {
+    try {
+      const dataUrl = await QRCode.toDataURL(JSON.stringify({ id: product.id, code: product.code, name: product.name }), { width: 440, margin: 2, color: { dark: '#172b4d', light: '#ffffff' } })
+      setQrPreview({ code: product.code, name: product.name, dataUrl })
+    } catch { showNotice('No se pudo generar el código QR') }
+  }
+
   const deleteProduct = async (product: Product) => {
     if (!window.confirm(`¿Eliminar “${product.name}” (${product.code})?\n\nEsta acción no se puede deshacer. Los movimientos históricos se conservan.`)) return
     try {
@@ -289,7 +296,7 @@ function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }:
           </div>
         </header>
         <div className="content">
-          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} userFirstName={firstName} onNavigate={(module) => setActive(module)} onNew={() => openModuleAction('Dashboard')} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} onNotice={showNotice} /> : <ModuleView active={active} products={pagedProducts} totalProducts={filteredProducts.length} page={currentPage} totalPages={totalPages} onPageChange={setPage} query={query} onQueryChange={setQuery} categoryFilter={category} onCategoryChange={setCategory} depFilter={depFilter} onDepFilterChange={setDepFilter} onResetFilters={resetFilters} movements={movements} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} allProducts={products} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} onEditProduct={openEditProduct} onDeleteProduct={deleteProduct} onEditEntity={openEditEntity} onDeleteEntity={deleteEntity} orgName={orgName} onSaveOrgName={saveOrgName} defaultMinimum={defaultMinimum} onSaveDefaultMinimum={saveDefaultMinimum} />}
+          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} userFirstName={firstName} onNavigate={(module) => setActive(module)} onNew={() => openModuleAction('Dashboard')} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} onNotice={showNotice} /> : <ModuleView active={active} products={pagedProducts} totalProducts={filteredProducts.length} page={currentPage} totalPages={totalPages} onPageChange={setPage} query={query} onQueryChange={setQuery} categoryFilter={category} onCategoryChange={setCategory} depFilter={depFilter} onDepFilterChange={setDepFilter} onResetFilters={resetFilters} movements={movements} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} allProducts={products} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} onEditProduct={openEditProduct} onDeleteProduct={deleteProduct} onShowQr={showProductQr} onEditEntity={openEditEntity} onDeleteEntity={deleteEntity} orgName={orgName} onSaveOrgName={saveOrgName} defaultMinimum={defaultMinimum} onSaveDefaultMinimum={saveDefaultMinimum} />}
         </div>
       </main>
       {modalOpen && (
@@ -527,13 +534,13 @@ function ConfigView({ orgName, onSaveOrgName, defaultMinimum, onSaveDefaultMinim
   </>
 }
 
-function ModuleView({ active, products, totalProducts, page, totalPages, onPageChange, query, onQueryChange, categoryFilter, onCategoryChange, depFilter, onDepFilterChange, onResetFilters, movements, users, dependencies, categories, suppliers, allProducts, onNew, onNotice, onScan, onEditProduct, onDeleteProduct, onEditEntity, onDeleteEntity, orgName, onSaveOrgName, defaultMinimum, onSaveDefaultMinimum }: {
+function ModuleView({ active, products, totalProducts, page, totalPages, onPageChange, query, onQueryChange, categoryFilter, onCategoryChange, depFilter, onDepFilterChange, onResetFilters, movements, users, dependencies, categories, suppliers, allProducts, onNew, onNotice, onScan, onEditProduct, onDeleteProduct, onShowQr, onEditEntity, onDeleteEntity, orgName, onSaveOrgName, defaultMinimum, onSaveDefaultMinimum }: {
   active: string; products: Product[]; totalProducts: number; page: number; totalPages: number; onPageChange: (p: number) => void;
   query: string; onQueryChange: (v: string) => void; categoryFilter: string; onCategoryChange: (v: string) => void;
   depFilter: string; onDepFilterChange: (v: string) => void; onResetFilters: () => void;
   movements: MovementRecord[]; users: UserRecord[]; dependencies: DependencyRecord[]; categories: CategoryRecord[]; suppliers: SupplierRecord[]; allProducts: Product[];
   onNew: () => void; onNotice: (m: string) => void; onScan: () => void;
-  onEditProduct: (p: Product) => void; onDeleteProduct: (p: Product) => void;
+  onEditProduct: (p: Product) => void; onDeleteProduct: (p: Product) => void; onShowQr: (p: Product) => void;
   onEditEntity: (kind: EntityKind, record: Record<string, unknown>) => void; onDeleteEntity: (kind: EntityKind, record: Record<string, unknown>) => void;
   orgName: string; onSaveOrgName: (n: string) => void; defaultMinimum: number; onSaveDefaultMinimum: (v: number) => void
 }) {
@@ -578,6 +585,7 @@ function ModuleView({ active, products, totalProducts, page, totalPages, onPageC
               <span>{product.location}</span><span>{product.dependency}</span>
               <span className={`status-badge ${product.status === 'En stock' ? 'green' : product.status === 'Stock bajo' ? 'amber' : 'red'}`}>{product.status}</span>
               <span className="row-actions">
+                <button className="icon-button" onClick={() => onShowQr(product)} aria-label={`Ver QR de ${product.name}`} title="Ver QR del producto"><QrCode size={16} /></button>
                 <button className="icon-button" onClick={() => onEditProduct(product)} aria-label={`Editar ${product.name}`} title="Editar"><Pencil size={16} /></button>
                 <button className="icon-button danger-icon" onClick={() => onDeleteProduct(product)} aria-label={`Eliminar ${product.name}`} title="Eliminar"><Trash2 size={16} /></button>
               </span>
