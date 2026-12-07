@@ -448,7 +448,7 @@ export const handler = async (request, response) => {
 
 const storeLabel = store.mode === 'firestore' ? 'Firestore' : store.mode === 'json' ? 'JSON local (desarrollo)' : 'NO configurada (datos devolverán 503)'
 // Solo escucha como servidor HTTP cuando se ejecuta directamente (node server.mjs).
-// En Vercel se importa `handler` como función serverless (ver api/[...path].mjs).
+// En Vercel se importa `handler` como función serverless (ver api/index.mjs).
 const isMainModule = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMainModule) {
   createServer(handler).listen(port, host, () => console.log(`Nexo API escuchando en http://${host}:${port} | auth: ${FIREBASE_PROJECT_ID ? 'Firebase' : LOCAL_DEV_MODE ? 'SOLO desarrollo local sin autenticación' : 'NO configurada (rutas protegidas devolverán 503)'} | datos: ${storeLabel}`))
