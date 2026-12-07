@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { GoogleAuthProvider, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth'
+import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { Boxes, Globe, LoaderCircle, LockKeyhole, LogIn, Mail, ShieldCheck } from 'lucide-react'
 import App from './App'
-import { setAuthTokenProvider } from './api'
+import { api, setAuthTokenProvider } from './api'
 import { auth, firebaseConfigured } from './firebase'
 
 const ROLE_LABELS: Record<string, string> = {
@@ -73,10 +73,10 @@ function LoginView() {
     setError(''); setNotice('')
     if (!email.trim()) { setError('Escribe tu correo arriba y luego pulsa «Recuperar contraseña».'); return }
     try {
-      await sendPasswordResetEmail(auth, email.trim())
-      setNotice('Te enviamos un correo para restablecer tu contraseña.')
-    } catch (err) {
-      setError(friendlyError((err as { code?: string })?.code || ''))
+      await api.requestPasswordReset(email.trim())
+      setNotice('Si existe una cuenta con ese correo, te enviamos un enlace para restablecer tu contraseña. Revisa también la carpeta de spam.')
+    } catch {
+      setError('No se pudo solicitar el correo de recuperación. Inténtalo de nuevo en unos minutos.')
     }
   }
 

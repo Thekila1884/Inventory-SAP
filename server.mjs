@@ -1,8 +1,9 @@
 import { createServer } from 'node:http'
-import { verify as cryptoVerify, createPublicKey } from 'node:crypto'
+import { verify as cryptoVerify, createPublicKey, createHash, randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createDataStore, HttpError } from './dataStore.mjs'
+import { getAdminAuth, AdminNotConfiguredError } from './firebaseAdmin.mjs'
 
 /*
  * Nexo API — Etapa A (perímetro de seguridad)
@@ -30,11 +31,47 @@ for (const v of [process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_U
 }
 const FIREBASE_PROJECT_ID = (process.env.FIREBASE_PROJECT_ID || '').trim()
 const FIREBASE_JWKS_URL = process.env.FIREBASE_JWKS_URL || 'https://www.googleapis.com/service_accounts/certificates'
-const BOOTSTRAP_ADMIN_EMAIL = (process.env.FIREBASE_BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase()
+const BOOTSTRAP_ADMIN_EMAILS = new Set((process.env.FIREBASE_BOOTSTRAP_ADMIN_EMAIL || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
 // Arranque de una sola organización: si vale '1' y aún no hay ningún perfil en Firestore,
 // la primera cuenta autenticada recibe Administrador (y queda registrada al instante).
 // Úsalo solo en el primer inicio; después define FIREBASE_BOOTSTRAP_ADMIN_EMAIL y vuelve a 0.
 const FIRST_USER_ADMIN = (process.env.FIREBASE_FIRST_USER_ADMIN || '').trim() === '1'
+// Correo de recuperación vía Resend (solo servidor). El dominio del remitente
+// (vendedores.site) debe estar verificado en Resend.
+const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim()
+const RESEND_FROM_EMAIL = (process.env.RESEND_FROM_EMAIL || 'soporte@vendedores.site').trim()
+const RESEND_FROM_NAME = (process.env.RESEND_FROM_NAME || 'Nexo · Vendors, S.A.').trim()
+const RESEND_REPLY_TO = (process.env.RESEND_REPLY_TO || 'soporte@vendedores.site').trim()
+const RESET_TTL_MS = 30 * 60 * 1000
+
+const resetAttempts = new Map()
+function resetRateExceeded(keys) {
+  const now = Date.now(); const cutoff = now - 600_000; let exceeded = false
+  for (const key of keys) {
+    const recent = (resetAttempts.get(key) || []).filter((t) => t > cutoff)
+    recent.push(now); resetAttempts.set(key, recent)
+    if (recent.length > (key.startsWith('e:') ? 3 : 10)) exceeded = true
+  }
+  return exceeded
+}
+
+async function sendPasswordResetEmail(email, link) {
+  if (!RESEND_API_KEY) throw new Error('RESEND_API_KEY no configurada')
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify({
+      from: `${RESEND_FROM_NAME} <${RESEND_FROM_EMAIL}>`,
+      reply_to: RESEND_REPLY_TO,
+      to: [email],
+      subject: 'Restablece tu contraseña de Nexo',
+      text: `Hola,\n\nRecibimos una solicitud para restablecer tu contraseña de Nexo (Vendors, S.A.).\n\nAbre este enlace (válido por 30 minutos y de un solo uso):\n${link}\n\nSi no solicitaste este cambio, ignora este correo: tu contraseña no se modificará.\n\n¿Necesitas ayuda? Escríbenos a ${RESEND_REPLY_TO}.\n`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:auto;color:#223654"><h1 style="font-size:22px;margin:0 0 12px">Restablece tu contraseña</h1><p>Recibimos una solicitud para restablecer tu contraseña de <strong>Nexo</strong> (Vendors, S.A.).</p><p style="margin:24px 0"><a href="${link}" style="background:#356af3;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600;display:inline-block">Crear nueva contraseña</a></p><p style="font-size:13px;color:#52657f;line-height:1.6">El enlace es válido por 30 minutos y de un solo uso. Si no solicitaste este cambio, ignora este correo: tu contraseña no se modificará.</p><p style="font-size:12px;color:#7b879b;border-top:1px solid #e8ecf2;padding-top:14px">¿Necesitas ayuda? Escríbenos a ${RESEND_REPLY_TO}.</p></div>`
+    })
+  })
+  if (!res.ok) throw new Error(`Resend respondió ${res.status}`)
+}
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost'])
 const LOCAL_DEV_MODE = !FIREBASE_PROJECT_ID && process.env.ALLOW_UNAUTHENTICATED_LOCAL === '1' && LOOPBACK_HOSTS.has(host)
 const ROLES = ['Administrador', 'Supervisor', 'Operador', 'Consulta']
@@ -60,27 +97,28 @@ const decodePart = (part) => JSON.parse(Buffer.from(part, 'base64url').toString(
 
 async function verifyFirebaseToken(token) {
   const parts = token.split('.')
-  if (parts.length !== 3) throw new HttpError(401, 'Token inválido o expirado')
+  const reject = (reason) => { console.warn('[nexo] token rechazado:', reason); throw new HttpError(401, 'Token inválido o expirado') }
+  if (parts.length !== 3) reject('formato')
   let header, claims
-  try { header = decodePart(parts[0]); claims = decodePart(parts[1]) } catch { throw new HttpError(401, 'Token inválido o expirado') }
-  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) throw new HttpError(401, 'Token inválido o expirado')
+  try { header = decodePart(parts[0]); claims = decodePart(parts[1]) } catch { reject('cabecera/payload ilegible') }
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) reject(`alg=${header.alg} kid=${header.kid ? 'presente' : 'ausente'}`)
   const jwk = await getJwk(header.kid) || await getJwk(header.kid, true)
-  if (!jwk) throw new HttpError(401, 'Token inválido o expirado')
+  if (!jwk) reject('kid no encontrado en JWKS de Google')
   let publicKey
-  try { publicKey = createPublicKey({ key: jwk, format: 'jwk' }) } catch { throw new HttpError(401, 'Token inválido o expirado') }
+  try { publicKey = createPublicKey({ key: jwk, format: 'jwk' }) } catch { reject('clave pública JWKS inválida') }
   const valid = cryptoVerify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), publicKey, Buffer.from(parts[2], 'base64url'))
   const now = Math.floor(Date.now() / 1000)
-  if (!valid
-    || claims.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`
-    || claims.aud !== FIREBASE_PROJECT_ID
-    || typeof claims.exp !== 'number' || claims.exp <= now
-    || typeof claims.iat !== 'number' || claims.iat > now + 300
-    || typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 128) {
-    throw new HttpError(401, 'Token inválido o expirado')
-  }
+  const reasons = []
+  if (!valid) reasons.push('firma')
+  if (claims.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) reasons.push(`iss=${claims.iss}`)
+  if (claims.aud !== FIREBASE_PROJECT_ID) reasons.push(`aud=${claims.aud}`)
+  if (typeof claims.exp !== 'number' || claims.exp <= now) reasons.push('exp')
+  if (typeof claims.iat !== 'number' || claims.iat > now + 300) reasons.push('iat')
+  if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 128) reasons.push('sub')
+  if (reasons.length > 0) reject(`${reasons.join(' ')} | proyecto servidor: ${FIREBASE_PROJECT_ID}`)
   let role = claims.nexo_role === 'Supervisora' ? 'Supervisor' : claims.nexo_role
   if (claims.admin === true) role = 'Administrador'
-  if (!ROLES.includes(role)) role = (BOOTSTRAP_ADMIN_EMAIL && typeof claims.email === 'string' && claims.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) ? 'Administrador' : 'Consulta'
+  if (!ROLES.includes(role)) role = (typeof claims.email === 'string' && BOOTSTRAP_ADMIN_EMAILS.has(claims.email.toLowerCase())) ? 'Administrador' : 'Consulta'
   return { sub: claims.sub, email: typeof claims.email === 'string' ? claims.email : '', name: typeof claims.name === 'string' ? claims.name : '', role, localDev: false }
 }
 
@@ -106,6 +144,8 @@ async function authenticate(request) {
 }
 const requireWrite = (identity) => { if (!WRITE_ROLES.has(identity.role)) throw new HttpError(403, 'Tu rol no permite registrar operaciones') }
 const requireAdmin = (identity) => { if (identity.role !== 'Administrador') throw new HttpError(403, 'Solo un administrador puede realizar esta operación') }
+const requireSupervisorPlus = (identity) => { if (!['Administrador', 'Supervisor'].includes(identity.role)) throw new HttpError(403, 'Solo Administrador o Supervisor puede eliminar registros') }
+const parseIdParam = (raw) => { const id = Number(raw); if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Identificador inválido'); return id }
 
 /* ---------------- Validación (listas blancas explícitas) ---------------- */
 
@@ -273,7 +313,60 @@ export const handler = async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     const parts = url.pathname.split('/').filter(Boolean)
 
-    if (request.method === 'GET' && url.pathname === '/api/health') return json(response, 200, { ok: true }, origin)
+    if (request.method === 'GET' && url.pathname === '/api/health') return json(response, 200, { ok: true, firebaseProjectConfigured: Boolean(FIREBASE_PROJECT_ID), dataStore: store.mode }, origin)
+
+    // ── Recuperación de contraseña vía Resend (público, sin enumeración) ──
+    if (request.method === 'POST' && url.pathname === '/api/auth/request-password-reset') {
+      const input = await readBody(request)
+      const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
+      if (EMAIL_RE.test(email) && !resetRateExceeded([`e:${email}`, `ip:${client}`]) && store.mode === 'firestore') {
+        try {
+          if (!RESEND_API_KEY) console.error('[nexo] RESEND_API_KEY no configurada: no se puede enviar el correo de recuperación')
+          else {
+            const authAdmin = await getAdminAuth()
+            const user = await authAdmin.getUserByEmail(email)
+            const token = randomBytes(32).toString('base64url')
+            const tokenHash = createHash('sha256').update(token).digest('hex')
+            const base = origin && allowedOrigins.has(origin) ? origin : (process.env.APP_URL || '').replace(/\/+$/, '') || 'http://localhost:5173'
+            await store.savePasswordReset({ tokenHash, uid: user.uid, email, used: false, expiresAt: new Date(Date.now() + RESET_TTL_MS).toISOString(), createdAt: new Date().toISOString() })
+            await sendPasswordResetEmail(email, `${base}/reset-password?token=${token}`)
+          }
+        } catch (error) {
+          if (error?.code !== 'auth/user-not-found') console.error('[nexo] No se pudo procesar la recuperación de contraseña:', error.message)
+        }
+      }
+      return json(response, 200, { ok: true }, origin)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/auth/validate-reset-token') {
+      const input = await readBody(request)
+      const token = typeof input.token === 'string' ? input.token : ''
+      if (!token || token.length > 200) return json(response, 200, { valid: false }, origin)
+      const record = await store.getPasswordReset(createHash('sha256').update(token).digest('hex'))
+      const valid = Boolean(record && !record.used && Date.parse(record.expiresAt) > Date.now())
+      return json(response, 200, { valid, expiresAt: valid ? record.expiresAt : null }, origin)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/auth/confirm-password-reset') {
+      const input = await readBody(request)
+      const token = typeof input.token === 'string' ? input.token : ''
+      const password = typeof input.password === 'string' ? input.password : ''
+      if (password.length < 8 || password.length > 128) throw new HttpError(400, 'La contraseña debe tener entre 8 y 128 caracteres')
+      if (!token || token.length > 200) throw new HttpError(400, 'El enlace no es válido o ya expiró')
+      const tokenHash = createHash('sha256').update(token).digest('hex')
+      const record = await store.getPasswordReset(tokenHash)
+      if (!record || record.used || Date.parse(record.expiresAt) <= Date.now()) throw new HttpError(400, 'El enlace no es válido o ya expiró')
+      let authAdmin
+      try { authAdmin = await getAdminAuth() }
+      catch (error) {
+        if (error instanceof AdminNotConfiguredError) throw new HttpError(503, 'La recuperación de contraseña no está configurada en el servidor')
+        throw error
+      }
+      await authAdmin.updateUser(record.uid, { password })
+      await authAdmin.revokeRefreshTokens(record.uid)
+      await store.markPasswordResetUsed(tokenHash)
+      return json(response, 200, { ok: true }, origin)
+    }
 
     const identity = await authenticate(request)
 
@@ -312,6 +405,37 @@ export const handler = async (request, response) => {
       const clean = sanitizeMovement(input)
       const result = await store.createMovement(clean, identity)
       return json(response, 201, result, origin)
+    }
+
+    if (request.method === 'PUT' && parts[0] === 'api' && parts[1] === 'products' && parts[2]) {
+      requireWrite(identity)
+      const input = await readBody(request)
+      const clean = sanitizeProduct(input)
+      return json(response, 200, await store.updateProduct(parseIdParam(parts[2]), clean), origin)
+    }
+
+    if (request.method === 'DELETE' && parts[0] === 'api' && parts[1] === 'products' && parts[2]) {
+      requireSupervisorPlus(identity)
+      return json(response, 200, await store.deleteProduct(parseIdParam(parts[2])), origin)
+    }
+
+    if (request.method === 'PUT' && parts[0] === 'api' && parts[1] === 'entities' && parts[2] && parts[3]) {
+      requireWrite(identity)
+      const collection = parts[2]
+      if (!['users', 'dependencies', 'categories', 'suppliers'].includes(collection)) throw new HttpError(400, 'Entidad no soportada')
+      if (collection === 'users') requireAdmin(identity)
+      const input = await readBody(request)
+      const recordInput = plainObject(input.record)
+      if (!recordInput) invalid('El campo «record» es obligatorio')
+      const clean = sanitizeEntity(collection, recordInput)
+      return json(response, 200, await store.updateEntity(collection, parseIdParam(parts[3]), clean), origin)
+    }
+
+    if (request.method === 'DELETE' && parts[0] === 'api' && parts[1] === 'entities' && parts[2] && parts[3]) {
+      const collection = parts[2]
+      if (!['users', 'dependencies', 'categories', 'suppliers'].includes(collection)) throw new HttpError(400, 'Entidad no soportada')
+      if (collection === 'users') requireAdmin(identity); else requireSupervisorPlus(identity)
+      return json(response, 200, await store.deleteEntity(collection, parseIdParam(parts[3])), origin)
     }
 
     return json(response, 404, { error: 'Ruta no encontrada' }, origin)

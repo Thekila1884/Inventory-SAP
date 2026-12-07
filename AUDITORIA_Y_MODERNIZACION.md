@@ -504,3 +504,53 @@ nueva clave privada* → guarda el JSON como `firebase-service-account.json` en 
 → publica `firestore.rules` (pegar en la pestaña Reglas de Firestore) → `npm run db:check` →
 `npm run db:seed` (demo, opcional) → `npm run dev:full`. Las colecciones se crean solas con los
 primeros registros. Detalle en `.env.example`.
+
+---
+
+## 13. Recuperación de contraseña vía Resend (2026-12-06)
+
+El botón «Recuperar contraseña» ya no usa el correo de Firebase: la API genera un token opaco
+aleatorio, guarda solo su SHA-256 en Firestore (`passwordResets`, 30 min, un solo uso, con
+límite por correo/IP) y envía el enlace `/reset-password?token=…` con **Resend** desde
+`soporte@vendedores.site` (dominio verificado en Resend). La confirmación cambia la clave con
+Admin SDK (`updateUser`) y revoca todas las sesiones (`revokeRefreshTokens`). Las respuestas
+son genéricas (sin enumeración de cuentas). Variables: `RESEND_API_KEY` (secreta, solo
+servidor), `RESEND_FROM_EMAIL`, `RESEND_FROM_NAME`, `RESEND_REPLY_TO`, `APP_URL` (opcional).
+Verificado: pruebas 21/21 (respuesta genérica y token inválido), `tsc` y build ✅; humo real
+del endpoint ✅. **Pendiente del propietario:** pegar `RESEND_API_KEY` en `.env` (y en Vercel)
+para que el envío sea efectivo — en esta ejecución la clave no estaba configurada.
+
+---
+
+## 14. Revisión funcional: tema claro/oscuro, botones y formularios (2026-12-06)
+
+**Tema visual:** toggle sol/luna en topbar, landing y Configuración (`src/ThemeToggle.tsx`),
+persistido en `localStorage` (`nexo-theme`), respetando `prefers-color-scheme` en el primer
+acceso (script sin flash en `index.html`). Las superficies usan variables
+(`--panel/--bg/--text/--text2`) y `src/theme.css` define la paleta oscura + overrides de
+landing/auth.
+
+**Botones corregidos (antes inertes o solo con aviso):** buscador con ⌘K/Ctrl+K real; campana
+con panel de alertas de stock y salto a Inventario; workspace → Configuración; ayuda → correo
+de soporte; avatar → cerrar sesión; Dashboard (gráfico con rangos 12m/30d/7d calculados desde
+movimientos, top de productos desde el historial, «Ver todos»/«Revisar inventario» navegan);
+tabs del escáner cambian el modo; Reportes filtra por fechas reales y tipo; paginación de
+inventario real (10/página) con contadores verdaderos; filtros de inventario y de entidades
+conectados (con «Limpiar»); botón principal de Inventario abre el escáner. Vistas antes vacías
+ahora reales: **Entradas/Salidas/Transferencias/Movimientos** (listado filtrado) y
+**Configuración** (organización, tema, stock mínimo por defecto, soporte).
+
+**CRUD completo:** nuevos endpoints `PUT/DELETE /api/products/:id` y
+`PUT/DELETE /api/entities/:kind/:id` (edición: roles de escritura; borrado:
+Administrador/Supervisor, y en usuarios solo Administrador) en ambos almacenes (JSON/Firestore
+con transacciones). Las filas tienen botones **Editar/Eliminar** con confirmación.
+
+**Formularios dinámicos:** producto con categoría/dependencia desde catálogos, ubicación con
+sugerencias existentes, marca, unidad (lista), costo, código/barras opcionales y ayuda por
+campo; edición con valores precargados. Entidades con placeholders de ejemplo, `autocomplete`
+adecuado, select de estado al editar y rol `Supervisor` alineado con el servidor. Escáner con
+proveedores y dependencias destino desde los catálogos.
+
+**Verificación:** `npm test` ✅ **24/24** (incluye PUT/DELETE y permisos) · `tsc` ✅ ·
+`npm run build` ✅ (bundle con toggle y tokens oscuros) · humo real: API health 200 / sin token
+401 (`datos: Firestore`) y preview 200 en `/`, `/panel`, `/reset-password`.

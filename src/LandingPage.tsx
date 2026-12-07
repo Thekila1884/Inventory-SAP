@@ -2,6 +2,7 @@ import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Boxes, ChartNoAxesCombined,
   FileSpreadsheet, Package, ScanLine, ShieldCheck,
 } from 'lucide-react'
+import ThemeToggle from './ThemeToggle'
 
 const features = [
   {
@@ -114,7 +115,7 @@ export default function LandingPage() {
           <a href="#funcionalidades">Funcionalidades</a>
           <a href="#sobre-nexo">Sobre el sistema</a>
         </nav>
-        <a className="landing-header-cta" href="/panel">Abrir el panel <ArrowRight size={15} /></a>
+        <div className="landing-header-actions"><ThemeToggle /><a className="landing-header-cta" href="/panel">Abrir el panel <ArrowRight size={15} /></a></div>
       </header>
 
       <section className="landing-hero">

@@ -66,7 +66,7 @@ before(async () => {
   const apiPort = await freePort()
   base = `http://127.0.0.1:${apiPort}`
   serverProcess = spawn(process.execPath, [join(tmpRoot, 'server.mjs')], {
-    env: { ...process.env, API_PORT: String(apiPort), API_HOST: '127.0.0.1', DATA_STORE: 'json', FIREBASE_PROJECT_ID: PROJECT, FIREBASE_JWKS_URL: jwksUrl, FIREBASE_BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, CORS_ORIGINS: 'http://localhost:5173', ALLOW_UNAUTHENTICATED_LOCAL: '' },
+    env: { ...process.env, API_PORT: String(apiPort), API_HOST: '127.0.0.1', DATA_STORE: 'json', FIREBASE_PROJECT_ID: PROJECT, FIREBASE_JWKS_URL: jwksUrl, FIREBASE_BOOTSTRAP_ADMIN_EMAIL: `${ADMIN_EMAIL},segundo@vendedores.site`, CORS_ORIGINS: 'http://localhost:5173', ALLOW_UNAUTHENTICATED_LOCAL: '' },
     stdio: ['ignore', 'pipe', 'pipe']
   })
   for (let i = 0; i < 50; i++) {
@@ -85,7 +85,7 @@ after(async () => {
 describe('Etapa A · autenticación Firebase y autorización por rol', () => {
   it('health es público y mínimo', async () => {
     const { status, data } = await api('/api/health')
-    assert.equal(status, 200); assert.deepEqual(data, { ok: true })
+    assert.equal(status, 200); assert.equal(data.ok, true); assert.equal(data.firebaseProjectConfigured, true); assert.equal(data.dataStore, 'json')
   })
 
   it('bootstrap sin token devuelve 401 (C1 corregido)', async () => {
@@ -97,6 +97,18 @@ describe('Etapa A · autenticación Firebase y autorización por rol', () => {
     const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
     const { status } = await api('/api/bootstrap', { token: signToken({}, other) })
     assert.equal(status, 401)
+  })
+
+  it('la recuperación por correo responde genérico sin enumerar cuentas', async () => {
+    const { status, data } = await api('/api/auth/request-password-reset', { method: 'POST', body: { email: 'nadie@vendedores.site' } })
+    assert.equal(status, 200); assert.deepEqual(data, { ok: true })
+  })
+
+  it('un token de recuperación inexistente no valida ni confirma', async () => {
+    const valid = await api('/api/auth/validate-reset-token', { method: 'POST', body: { token: 'token-inexistente' } })
+    assert.equal(valid.status, 200); assert.equal(valid.data.valid, false)
+    const confirm = await api('/api/auth/confirm-password-reset', { method: 'POST', body: { token: 'token-inexistente', password: '12345678' } })
+    assert.equal(confirm.status, 400)
   })
 
   it('/api/me refleja el rol efectivo del servidor', async () => {
@@ -126,6 +138,8 @@ describe('Etapa A · autenticación Firebase y autorización por rol', () => {
     const token = signToken({ nexo_role: undefined, email: ADMIN_EMAIL, name: 'Admin Vendors' })
     const { status, data } = await api('/api/products', { method: 'POST', token, body: { name: 'Producto bootstrap admin', code: 'PRD-BOOT-1', quantity: 1, minimum: 0 } })
     assert.equal(status, 201); assert.equal(data.code, 'PRD-BOOT-1')
+    const segundo = await api('/api/me', { token: signToken({ nexo_role: undefined, email: 'segundo@vendedores.site' }) })
+    assert.equal(segundo.data.role, 'Administrador')
   })
 
   it('Content-Type distinto de application/json devuelve 415', async () => {
@@ -186,6 +200,38 @@ describe('Etapa A · movimientos e integridad (C3)', () => {
     const product = boot.data.products.find((p) => p.id === id)
     assert.equal(product.quantity, 200)
     assert.equal(boot.data.movements.filter((m) => m.productId === id).length, 10)
+  })
+})
+
+describe('Edición y borrado (PUT/DELETE)', () => {
+  it('un Operador edita un producto y el estado se recalcula', async () => {
+    const creado = await api('/api/products', { method: 'POST', token: signToken(), body: { name: 'Editable', code: 'PRD-EDIT-1', quantity: 10, minimum: 5, category: 'Tecnología', dependency: 'Operaciones' } })
+    assert.equal(creado.status, 201)
+    const edited = await api(`/api/products/${creado.data.id}`, { method: 'PUT', token: signToken(), body: { name: 'Editado', code: 'PRD-EDIT-1', quantity: 2, minimum: 5, category: 'Tecnología', dependency: 'Operaciones' } })
+    assert.equal(edited.status, 200)
+    assert.equal(edited.data.name, 'Editado'); assert.equal(edited.data.status, 'Stock bajo')
+  })
+
+  it('solo Supervisor/Administrador borra productos y entidades', async () => {
+    const creado = await api('/api/products', { method: 'POST', token: signToken(), body: { name: 'Borrable', code: 'PRD-DEL-1', quantity: 1, minimum: 0 } })
+    const asOperador = await api(`/api/products/${creado.data.id}`, { method: 'DELETE', token: signToken() })
+    assert.equal(asOperador.status, 403)
+    const asSupervisor = await api(`/api/products/${creado.data.id}`, { method: 'DELETE', token: signToken({ nexo_role: 'Supervisor' }) })
+    assert.equal(asSupervisor.status, 200)
+    const boot = await api('/api/bootstrap', { token: signToken() })
+    assert.ok(!boot.data.products.some((p) => p.id === creado.data.id))
+
+    const cat = await api('/api/entities', { method: 'POST', token: signToken(), body: { kind: 'categories', record: { name: 'Temporal', code: 'CAT-TMP' } } })
+    assert.equal(cat.status, 201)
+    const editedCat = await api(`/api/entities/categories/${cat.data.id}`, { method: 'PUT', token: signToken(), body: { record: { name: 'Temporal II', code: 'CAT-TMP' } } })
+    assert.equal(editedCat.status, 200); assert.equal(editedCat.data.name, 'Temporal II')
+    const delCat = await api(`/api/entities/categories/${cat.data.id}`, { method: 'DELETE', token: signToken({ nexo_role: 'Supervisor' }) })
+    assert.equal(delCat.status, 200)
+  })
+
+  it('ids inválidos responden 400 sin filtrar errores internos', async () => {
+    const res = await api('/api/products/no-es-numero', { method: 'PUT', token: signToken(), body: { name: 'X', quantity: 1, minimum: 0 } })
+    assert.equal(res.status, 400)
   })
 })
 

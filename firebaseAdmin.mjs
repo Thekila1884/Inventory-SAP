@@ -50,29 +50,37 @@ function loadServiceAccount() {
   return null
 }
 
-let dbPromise = null
+let appPromise = null
 
-export async function getDb() {
-  if (!dbPromise) {
-    dbPromise = (async () => {
-      const [{ initializeApp, getApps, cert }, { getFirestore }] = await Promise.all([
-        import('firebase-admin/app'),
-        import('firebase-admin/firestore')
-      ])
+export async function getAdminApp() {
+  if (!appPromise) {
+    appPromise = (async () => {
+      const { initializeApp, getApps, cert } = await import('firebase-admin/app')
       const serviceAccount = loadServiceAccount()
       const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || serviceAccount?.project_id || ''
-      const app = getApps()[0] || initializeApp(
+      return getApps()[0] || initializeApp(
         serviceAccount
           ? { credential: cert(serviceAccount), projectId }
           : { projectId: projectId || undefined }
       )
-      return getFirestore(app)
     })().catch((error) => {
-      dbPromise = null
+      appPromise = null
       if (error instanceof AdminNotConfiguredError) throw error
       console.error('[nexo] No se pudo inicializar Firebase Admin:', error.message)
       throw new AdminNotConfiguredError('La base de datos de Firebase no está configurada en el servidor')
     })
   }
-  return dbPromise
+  return appPromise
+}
+
+export async function getDb() {
+  const app = await getAdminApp()
+  const { getFirestore } = await import('firebase-admin/firestore')
+  return getFirestore(app)
+}
+
+export async function getAdminAuth() {
+  const app = await getAdminApp()
+  const { getAuth } = await import('firebase-admin/auth')
+  return getAuth(app)
 }

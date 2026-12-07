@@ -80,6 +80,9 @@ function createJsonStore(root) {
     mode: 'json',
     async hasAnyAuthProfile() { return readDb().movements.length > 0 },
     async ensureAuthProfile() { /* el modo JSON no persiste perfiles */ },
+    async savePasswordReset(record) { const db = readDb(); db.passwordResets = db.passwordResets || []; db.passwordResets.push(record); writeDb(db) },
+    async getPasswordReset(tokenHash) { return (readDb().passwordResets || []).find((r) => r.tokenHash === tokenHash) || null },
+    async markPasswordResetUsed(tokenHash) { const db = readDb(); const rec = (db.passwordResets || []).find((r) => r.tokenHash === tokenHash); if (rec) { rec.used = true; writeDb(db) } },
     async bootstrap() { return readDb() },
     async createProduct(clean) {
       const db = readDb()
@@ -99,6 +102,44 @@ function createJsonStore(root) {
       const record = { ...clean, id: nextId(db[collection]), createdAt: new Date().toISOString().slice(0, 10) }
       db[collection].unshift(record); writeDb(db)
       return record
+    },
+    async updateProduct(id, clean) {
+      const db = readDb()
+      const index = db.products.findIndex((p) => p.id === id)
+      if (index < 0) throw new HttpError(404, 'Producto no encontrado')
+      const existing = db.products[index]
+      const code = clean.code || existing.code
+      const barcode = clean.barcode || code
+      if (db.products.some((p) => p.id !== id && (p.code === code || p.barcode === barcode))) throw new HttpError(409, 'Ya existe un producto con ese código o código de barras')
+      const product = { ...existing, ...clean, id, code, barcode, status: statusFor(clean.quantity, clean.minimum), updated: new Date().toISOString() }
+      db.products[index] = product; writeDb(db)
+      return product
+    },
+    async deleteProduct(id) {
+      const db = readDb()
+      const index = db.products.findIndex((p) => p.id === id)
+      if (index < 0) throw new HttpError(404, 'Producto no encontrado')
+      const [removed] = db.products.splice(index, 1); writeDb(db)
+      return removed
+    },
+    async updateEntity(collection, id, clean) {
+      const db = readDb()
+      const index = db[collection].findIndex((r) => r.id === id)
+      if (index < 0) throw new HttpError(404, 'Registro no encontrado')
+      const duplicate =
+        (collection === 'users' && db.users.some((u, i) => i !== index && (u.username?.toLowerCase() === clean.username.toLowerCase() || u.email?.toLowerCase() === clean.email.toLowerCase()))) ||
+        (clean.code && db[collection].some((r, i) => i !== index && r.code === clean.code))
+      if (duplicate) throw new HttpError(409, 'Ya existe un registro con ese usuario, correo o código')
+      const record = { ...db[collection][index], ...clean, id, createdAt: db[collection][index].createdAt }
+      db[collection][index] = record; writeDb(db)
+      return record
+    },
+    async deleteEntity(collection, id) {
+      const db = readDb()
+      const index = db[collection].findIndex((r) => r.id === id)
+      if (index < 0) throw new HttpError(404, 'Registro no encontrado')
+      const [removed] = db[collection].splice(index, 1); writeDb(db)
+      return removed
     },
     async createMovement(clean, identity) {
       const db = readDb()
@@ -142,6 +183,19 @@ function createFirestoreStore() {
         firebaseUid: identity.sub, email: identity.email || '', displayName: identity.name || identity.email || identity.sub,
         role: identity.role, lastSeenAt: new Date().toISOString(), createdAt: today()
       }, { merge: true })
+    },
+    async savePasswordReset(record) {
+      const db = await dbOr503()
+      await db.collection('passwordResets').doc(record.tokenHash).set(record)
+    },
+    async getPasswordReset(tokenHash) {
+      const db = await dbOr503()
+      const snap = await db.collection('passwordResets').doc(tokenHash).get()
+      return snap.exists ? snap.data() : null
+    },
+    async markPasswordResetUsed(tokenHash) {
+      const db = await dbOr503()
+      await db.collection('passwordResets').doc(tokenHash).update({ used: true })
     },
     async bootstrap() {
       const db = await dbOr503()
@@ -202,6 +256,67 @@ function createFirestoreStore() {
         return mapEntityDoc(collection, record)
       })
     },
+    async updateProduct(id, clean) {
+      const db = await dbOr503()
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(db.collection('products').where('id', '==', id).limit(1))
+        if (snap.empty) throw new HttpError(404, 'Producto no encontrado')
+        const ref = snap.docs[0].ref
+        const existing = snap.docs[0].data()
+        const code = clean.code || existing.code
+        const barcode = clean.barcode || code
+        const dupCode = await tx.get(db.collection('products').where('_codeLower', '==', code.toLowerCase()).limit(5))
+        const dupBarcode = await tx.get(db.collection('products').where('_barcodeLower', '==', barcode.toLowerCase()).limit(5))
+        if (dupCode.docs.some((d) => d.id !== ref.id) || dupBarcode.docs.some((d) => d.id !== ref.id)) throw new HttpError(409, 'Ya existe un producto con ese código o código de barras')
+        const updated = new Date().toISOString()
+        const status = statusFor(clean.quantity, clean.minimum)
+        tx.update(ref, { ...clean, code, barcode, status, updated, _codeLower: code.toLowerCase(), _barcodeLower: barcode.toLowerCase() })
+        return mapProductDoc({ ...existing, ...clean, code, barcode, status, updated })
+      })
+    },
+    async deleteProduct(id) {
+      const db = await dbOr503()
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(db.collection('products').where('id', '==', id).limit(1))
+        if (snap.empty) throw new HttpError(404, 'Producto no encontrado')
+        tx.delete(snap.docs[0].ref)
+        return mapProductDoc(snap.docs[0].data())
+      })
+    },
+    async updateEntity(collection, id, clean) {
+      const db = await dbOr503()
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(db.collection(collection).where('id', '==', id).limit(1))
+        if (snap.empty) throw new HttpError(404, 'Registro no encontrado')
+        const ref = snap.docs[0].ref
+        const existing = snap.docs[0].data()
+        const checks = []
+        if (collection === 'users') {
+          checks.push(db.collection('users').where('_usernameLower', '==', clean.username.toLowerCase()).limit(5))
+          checks.push(db.collection('users').where('_emailLower', '==', clean.email.toLowerCase()).limit(5))
+        } else if (clean.code) {
+          checks.push(db.collection(collection).where('_codeLower', '==', clean.code.toLowerCase()).limit(5))
+        }
+        for (const q of checks) {
+          const dup = await tx.get(q)
+          if (dup.docs.some((d) => d.id !== ref.id)) throw new HttpError(409, 'Ya existe un registro con ese usuario, correo o código')
+        }
+        const hidden = collection === 'users'
+          ? { _usernameLower: clean.username.toLowerCase(), _emailLower: clean.email.toLowerCase() }
+          : (clean.code ? { _codeLower: clean.code.toLowerCase() } : {})
+        tx.update(ref, { ...clean, ...hidden })
+        return mapEntityDoc(collection, { ...existing, ...clean, ...hidden })
+      })
+    },
+    async deleteEntity(collection, id) {
+      const db = await dbOr503()
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(db.collection(collection).where('id', '==', id).limit(1))
+        if (snap.empty) throw new HttpError(404, 'Registro no encontrado')
+        tx.delete(snap.docs[0].ref)
+        return mapEntityDoc(collection, snap.docs[0].data())
+      })
+    },
     async createMovement(clean, identity) {
       const db = await dbOr503()
       const label = labelFor(identity)
@@ -241,7 +356,7 @@ function createFirestoreStore() {
 
 function createUnavailableStore() {
   const fail = async () => { throw new HttpError(503, 'La base de datos no está configurada en el servidor') }
-  return { mode: 'unconfigured', bootstrap: fail, createProduct: fail, createEntity: fail, createMovement: fail, hasAnyAuthProfile: async () => false, ensureAuthProfile: async () => {} }
+  return { mode: 'unconfigured', bootstrap: fail, createProduct: fail, createEntity: fail, createMovement: fail, hasAnyAuthProfile: async () => false, ensureAuthProfile: async () => {}, savePasswordReset: fail, getPasswordReset: fail, markPasswordResetUsed: fail, updateProduct: fail, deleteProduct: fail, updateEntity: fail, deleteEntity: fail }
 }
 
 export function createDataStore({ root, allowJsonFallback = false }) {
