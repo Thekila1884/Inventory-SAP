@@ -3,7 +3,7 @@ import { verify as cryptoVerify, createPublicKey, createHash, randomBytes } from
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createDataStore, HttpError } from './dataStore.mjs'
-import { getAdminAuth, AdminNotConfiguredError } from './firebaseAdmin.mjs'
+import { getAdminAuth, hasAdminCredentialsConfig, AdminNotConfiguredError } from './firebaseAdmin.mjs'
 
 /*
  * Nexo API — Etapa A (perímetro de seguridad)
@@ -97,7 +97,7 @@ const decodePart = (part) => JSON.parse(Buffer.from(part, 'base64url').toString(
 
 async function verifyFirebaseToken(token) {
   const parts = token.split('.')
-  const reject = (reason) => { console.warn('[nexo] token rechazado:', reason); throw new HttpError(401, 'Token inválido o expirado') }
+  const reject = (reason) => { console.warn('[nexo] token rechazado:', reason); const err = new HttpError(401, 'Token inválido o expirado'); err.reason = reason; throw err }
   if (parts.length !== 3) reject('formato')
   let header, claims
   try { header = decodePart(parts[0]); claims = decodePart(parts[1]) } catch { reject('cabecera/payload ilegible') }
@@ -116,18 +116,37 @@ async function verifyFirebaseToken(token) {
   if (typeof claims.iat !== 'number' || claims.iat > now + 300) reasons.push('iat')
   if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 128) reasons.push('sub')
   if (reasons.length > 0) reject(`${reasons.join(' ')} | proyecto servidor: ${FIREBASE_PROJECT_ID}`)
+  return identityFromClaims(claims)
+}
+
+function identityFromClaims(claims) {
   let role = claims.nexo_role === 'Supervisora' ? 'Supervisor' : claims.nexo_role
   if (claims.admin === true) role = 'Administrador'
   if (!ROLES.includes(role)) role = (typeof claims.email === 'string' && BOOTSTRAP_ADMIN_EMAILS.has(claims.email.toLowerCase())) ? 'Administrador' : 'Consulta'
   return { sub: claims.sub, email: typeof claims.email === 'string' ? claims.email : '', name: typeof claims.name === 'string' ? claims.name : '', role, localDev: false }
 }
 
+const authError = (reason) => { console.warn('[nexo] token rechazado:', reason); const err = new HttpError(401, 'Token inválido o expirado'); err.reason = reason; return err }
+
 async function authenticate(request) {
   if (FIREBASE_PROJECT_ID) {
     const header = request.headers.authorization || ''
     const match = /^Bearer\s+(.+)$/i.exec(header)
     if (!match) throw new HttpError(401, 'Se requiere autenticación')
-    const identity = await verifyFirebaseToken(match[1].trim())
+    const tokenValue = match[1].trim()
+    let identity
+    if (hasAdminCredentialsConfig()) {
+      // Vía principal en producción: verificación oficial del Admin SDK.
+      try {
+        const authAdmin = await getAdminAuth()
+        identity = identityFromClaims(await authAdmin.verifyIdToken(tokenValue))
+      } catch (error) {
+        if (error instanceof AdminNotConfiguredError) identity = await verifyFirebaseToken(tokenValue)
+        else throw authError(error?.code || 'verificacion-admin-fallida')
+      }
+    } else {
+      identity = await verifyFirebaseToken(tokenValue)
+    }
     if (identity.role === 'Consulta' && FIRST_USER_ADMIN && store.mode === 'firestore') {
       try {
         if (!(await store.hasAnyAuthProfile())) {
@@ -313,7 +332,7 @@ export const handler = async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     const parts = url.pathname.split('/').filter(Boolean)
 
-    if (request.method === 'GET' && url.pathname === '/api/health') return json(response, 200, { ok: true, firebaseProjectConfigured: Boolean(FIREBASE_PROJECT_ID), dataStore: store.mode }, origin)
+    if (request.method === 'GET' && url.pathname === '/api/health') return json(response, 200, { ok: true, firebaseProjectConfigured: Boolean(FIREBASE_PROJECT_ID), firebaseProjectId: FIREBASE_PROJECT_ID || null, dataStore: store.mode }, origin)
 
     // ── Recuperación de contraseña vía Resend (público, sin enumeración) ──
     if (request.method === 'POST' && url.pathname === '/api/auth/request-password-reset') {
@@ -440,7 +459,7 @@ export const handler = async (request, response) => {
 
     return json(response, 404, { error: 'Ruta no encontrada' }, origin)
   } catch (error) {
-    if (error instanceof HttpError) return json(response, error.status, { error: error.message }, origin)
+    if (error instanceof HttpError) { if (error.reason) response.setHeader('X-Auth-Reject-Reason', String(error.reason)); return json(response, error.status, { error: error.message }, origin) }
     console.error('[nexo] Error interno:', error)
     return json(response, 500, { error: 'Error interno del servidor' }, origin)
   }

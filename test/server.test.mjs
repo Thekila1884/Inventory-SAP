@@ -85,7 +85,7 @@ after(async () => {
 describe('Etapa A · autenticación Firebase y autorización por rol', () => {
   it('health es público y mínimo', async () => {
     const { status, data } = await api('/api/health')
-    assert.equal(status, 200); assert.equal(data.ok, true); assert.equal(data.firebaseProjectConfigured, true); assert.equal(data.dataStore, 'json')
+    assert.equal(status, 200); assert.equal(data.ok, true); assert.equal(data.firebaseProjectConfigured, true); assert.equal(data.firebaseProjectId, PROJECT); assert.equal(data.dataStore, 'json')
   })
 
   it('bootstrap sin token devuelve 401 (C1 corregido)', async () => {
