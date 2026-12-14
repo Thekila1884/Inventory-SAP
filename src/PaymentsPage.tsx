@@ -51,6 +51,8 @@ interface HubConnection {
   url: string
   companyId: string
   token: string
+  companyName?: string
+  plan?: string
 }
 
 const CONNECTION_KEY = 'nexo-facturapro-connection'
@@ -61,7 +63,13 @@ function loadConnection(): HubConnection {
     const raw = localStorage.getItem(CONNECTION_KEY) || localStorage.getItem(LEGACY_CONNECTION_KEY)
     if (!raw) return { url: '', companyId: '', token: '' }
     const parsed = JSON.parse(raw) as Partial<HubConnection>
-    return { url: parsed.url ?? '', companyId: parsed.companyId ?? '', token: parsed.token ?? '' }
+    return {
+      url: parsed.url ?? '',
+      companyId: parsed.companyId ?? '',
+      token: parsed.token ?? '',
+      companyName: parsed.companyName,
+      plan: parsed.plan,
+    }
   } catch {
     return { url: '', companyId: '', token: '' }
   }
@@ -170,6 +178,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [connection, setConnection] = useState<HubConnection>(loadConnection)
   const [connectionForm, setConnectionForm] = useState<HubConnection>(loadConnection)
+  const [linking, setLinking] = useState(false)
   const [requestOpen, setRequestOpen] = useState(false)
   const [paymentForm, setPaymentForm] = useState({ ...emptyPayment, amount: String(PLAN_CATALOG[portal.planId].price) })
   const [requestForm, setRequestForm] = useState(emptyRequest)
@@ -184,6 +193,8 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
       url: connectionForm.url.trim().replace(/\/+$/, ''),
       companyId: connectionForm.companyId.trim(),
       token: connectionForm.token.trim(),
+      companyName: connectionForm.companyName,
+      plan: connectionForm.plan,
     }
     setConnection(cleaned)
     setConnectionForm(cleaned)
@@ -191,6 +202,35 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
     onNotice(cleaned.url && cleaned.companyId && cleaned.token
       ? 'Conexión con FacturaPro guardada'
       : 'Conexión con FacturaPro incompleta')
+  }
+
+  const linkCompany = async () => {
+    const base = connectionForm.url.trim().replace(/\/+$/, '')
+    const companyId = connectionForm.companyId.trim()
+    const token = connectionForm.token.trim()
+    if (!base || !companyId || !token) {
+      onNotice('Completa URL, ID de empresa y token antes de vincular.')
+      return
+    }
+    setLinking(true)
+    try {
+      const response = await fetch(`${base}/api/payment-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, token, service: 'Nexo' }),
+      })
+      const result = await response.json().catch(() => null) as { error?: string; company?: { name: string; plan: string } } | null
+      if (!response.ok || !result?.company) throw new Error(result?.error || 'No se pudo vincular la empresa')
+      const linked: HubConnection = { url: base, companyId, token, companyName: result.company.name, plan: result.company.plan }
+      setConnection(linked)
+      setConnectionForm(linked)
+      saveConnection(linked)
+      onNotice(`Empresa vinculada: ${result.company.name}`)
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : 'No se pudo vincular la empresa')
+    } finally {
+      setLinking(false)
+    }
   }
 
   const plan = PLAN_CATALOG[portal.planId]
@@ -342,8 +382,14 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
           <label>ID de empresa<input placeholder="ID de la empresa en FacturaPro" value={connectionForm.companyId} onChange={(event) => setConnectionForm({ ...connectionForm, companyId: event.target.value })} /></label>
           <label>Token de pagos<input type="password" placeholder="Token generado en FacturaPro" value={connectionForm.token} onChange={(event) => setConnectionForm({ ...connectionForm, token: event.target.value })} /></label>
         </div>
+        <p className="payments-muted" style={{ marginTop: 10 }}>
+          {connection.companyName
+            ? `Empresa vinculada: ${connection.companyName}${connection.plan ? ` · plan ${connection.plan}` : ''}`
+            : 'Aún no has validado la conexión con FacturaPro.'}
+        </p>
         <div className="payments-form-actions">
           <button type="button" className="button secondary" onClick={saveHubConnection}>Guardar conexión</button>
+          <button type="button" className="button primary" onClick={linkCompany} disabled={linking}>{linking ? 'Vinculando…' : 'Vincular empresa'}</button>
         </div>
       </section>
 
