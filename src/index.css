@@ -72,3 +72,35 @@
 .payments-note{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;color:#9aa5b3;font-size:11px;text-align:center}
 @media(max-width:960px){.payments-plans{grid-template-columns:1fr;max-width:460px}}
 @media(max-width:760px){.payments-page{gap:16px}.payments-plans{max-width:none}}
+
+/* ---------- Módulo de mejoras ---------- */
+.improvements-page{display:grid;gap:18px;max-width:1180px}
+.improvements-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.improvements-kpi{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:14px}
+.improvements-kpi span{color:#8b98aa;font-size:11px}
+.improvements-kpi strong{display:block;margin-top:6px;font:700 22px Manrope;color:#1c3051;letter-spacing:-.5px}
+.improvements-kpi strong.date{font-size:13px;letter-spacing:0}
+.improvements-kpi small{color:#a0aab7;font-size:10px}
+.improvements-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.improvements-search{display:flex;align-items:center;gap:8px;flex:1;min-width:220px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 10px;color:#9da9b9}
+.improvements-search input{border:0;outline:0;flex:1;min-width:0;background:transparent;font-size:12px;color:var(--text)}
+.improvements-filter{border:1px solid var(--line);border-radius:8px;background:var(--panel);color:#64748b;padding:8px 12px;font-size:11px;font-weight:600}
+.improvements-filter.active{background:#356af3;border-color:#356af3;color:#fff}
+.improvements-panel{padding:0;overflow:hidden}
+.improvements-table-wrap{overflow-x:auto}
+.improvements-table{width:100%;min-width:820px;border-collapse:collapse;text-align:left}
+.improvements-table th{background:#fafbfc;border-bottom:1px solid var(--line);padding:10px 18px;color:#9da8b6;font-size:9px;letter-spacing:.7px;text-transform:uppercase}
+.improvements-table td{border-top:1px solid #f0f2f5;padding:14px 18px;font-size:11px;color:#64748b;vertical-align:top}
+.improvements-table tbody tr:hover{background:#f8fafc}
+.improvements-commit{display:inline-flex;align-items:center;gap:5px;color:#356af3;font:700 12px ui-monospace,monospace;text-decoration:none}
+.improvements-commit:hover{text-decoration:underline}
+.improvements-date{margin-top:3px;color:#9aa5b3;font-size:10px;white-space:nowrap}
+.improvements-detail{max-width:620px}
+.improvements-title{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:4px}
+.improvements-title strong{color:#40516b;font-size:12px}
+.improvements-detail p{margin:0 0 6px;color:#6e7d92;font-size:11px;line-height:1.6}
+.improvements-detail small{color:#9aa5b3;font-size:10px;font-weight:600}
+.improvements-link{display:inline-grid;width:28px;height:28px;place-items:center;border-radius:6px;color:#9aa5b3}
+.improvements-link:hover{background:#eef3ff;color:#356af3}
+@media(max-width:960px){.improvements-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.improvements-kpis{grid-template-columns:1fr}}

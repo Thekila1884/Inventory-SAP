@@ -3,7 +3,7 @@ import {
   AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BarChart3, Bell,
   Boxes, Building2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CloudDownload,
   ContactRound, CreditCard, Download, FileBarChart, Filter, LayoutDashboard, Menu, MoreHorizontal, Package,
-  LogOut, Pencil, Plus, QrCode, RefreshCw, RotateCcw, ScanLine, Search, Settings, ShieldCheck, SlidersHorizontal, Trash2, Truck,
+  LogOut, Pencil, Plus, QrCode, RefreshCw, RotateCcw, ScanLine, Search, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Truck,
   UserRound, UsersRound, X, type LucideIcon,
 } from 'lucide-react'
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
@@ -12,6 +12,7 @@ import QRCode from 'qrcode'
 import JsBarcode from 'jsbarcode'
 import { api } from './api'
 import PaymentsPage from './PaymentsPage'
+import ImprovementsPage from './ImprovementsPage'
 import ThemeToggle from './ThemeToggle'
 
 type ProductStatus = 'En stock' | 'Stock bajo' | 'Agotado'
@@ -29,7 +30,7 @@ type NavItem = { label: string; icon: LucideIcon; count?: number }
 const navGroups: { title?: string; items: NavItem[] }[] = [
   { items: [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Inventario', icon: Boxes, count: 248 }, { label: 'Productos', icon: Package }, { label: 'Escáner de Inventario', icon: ScanLine }, { label: 'Categorías', icon: ClipboardList }, { label: 'Dependencias', icon: Building2 }] },
   { title: 'Operaciones', items: [{ label: 'Entradas', icon: ArrowDownToLine }, { label: 'Salidas', icon: ArrowUpFromLine }, { label: 'Transferencias', icon: ArrowLeftRight }, { label: 'Movimientos', icon: BarChart3 }] },
-  { title: 'Administración', items: [{ label: 'Proveedores', icon: Truck }, { label: 'Usuarios', icon: UsersRound }, { label: 'Pagos', icon: CreditCard }, { label: 'Reportes', icon: FileBarChart }, { label: 'Configuración', icon: Settings }] },
+  { title: 'Administración', items: [{ label: 'Proveedores', icon: Truck }, { label: 'Usuarios', icon: UsersRound }, { label: 'Pagos', icon: CreditCard }, { label: 'Mejoras', icon: Sparkles }, { label: 'Reportes', icon: FileBarChart }, { label: 'Configuración', icon: Settings }] },
 ]
 
 const initialProducts: Product[] = [
@@ -297,7 +298,7 @@ function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }:
           </div>
         </header>
         <div className="content">
-          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} userFirstName={firstName} onNavigate={(module) => setActive(module)} onNew={() => openModuleAction('Dashboard')} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} onNotice={showNotice} /> : active === 'Pagos' ? <PaymentsPage orgName={orgName} userEmail={userEmail} onNotice={showNotice} /> : <ModuleView active={active} products={pagedProducts} totalProducts={filteredProducts.length} page={currentPage} totalPages={totalPages} onPageChange={setPage} query={query} onQueryChange={setQuery} categoryFilter={category} onCategoryChange={setCategory} depFilter={depFilter} onDepFilterChange={setDepFilter} onResetFilters={resetFilters} movements={movements} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} allProducts={products} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} onEditProduct={openEditProduct} onDeleteProduct={deleteProduct} onShowQr={showProductQr} onEditEntity={openEditEntity} onDeleteEntity={deleteEntity} orgName={orgName} onSaveOrgName={saveOrgName} defaultMinimum={defaultMinimum} onSaveDefaultMinimum={saveDefaultMinimum} />}
+          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} userFirstName={firstName} onNavigate={(module) => setActive(module)} onNew={() => openModuleAction('Dashboard')} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} onNotice={showNotice} /> : active === 'Pagos' ? <PaymentsPage orgName={orgName} userEmail={userEmail} onNotice={showNotice} /> : active === 'Mejoras' ? <ImprovementsPage /> : <ModuleView active={active} products={pagedProducts} totalProducts={filteredProducts.length} page={currentPage} totalPages={totalPages} onPageChange={setPage} query={query} onQueryChange={setQuery} categoryFilter={category} onCategoryChange={setCategory} depFilter={depFilter} onDepFilterChange={setDepFilter} onResetFilters={resetFilters} movements={movements} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} allProducts={products} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} onEditProduct={openEditProduct} onDeleteProduct={deleteProduct} onShowQr={showProductQr} onEditEntity={openEditEntity} onDeleteEntity={deleteEntity} orgName={orgName} onSaveOrgName={saveOrgName} defaultMinimum={defaultMinimum} onSaveDefaultMinimum={saveDefaultMinimum} />}
         </div>
       </main>
       {modalOpen && (
