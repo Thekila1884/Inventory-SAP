@@ -83,6 +83,17 @@ function saveConnection(connection: HubConnection) {
   }
 }
 
+function normalizeBaseUrl(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    return new URL(withProtocol).origin
+  } catch {
+    return trimmed.replace(/\/+$/, '')
+  }
+}
+
 const PLAN_IDS: PlanId[] = ['basico', 'profesional', 'empresarial']
 const CURRENCIES = ['USD', 'COP', 'MXN', 'EUR']
 const METHODS = ['Transferencia', 'Tarjeta', 'Efectivo', 'Yappy', 'Otro']
@@ -190,7 +201,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
 
   const saveHubConnection = () => {
     const cleaned: HubConnection = {
-      url: connectionForm.url.trim().replace(/\/+$/, ''),
+      url: normalizeBaseUrl(connectionForm.url),
       companyId: connectionForm.companyId.trim(),
       token: connectionForm.token.trim(),
       companyName: connectionForm.companyName,
@@ -205,7 +216,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
   }
 
   const linkCompany = async () => {
-    const base = connectionForm.url.trim().replace(/\/+$/, '')
+    const base = normalizeBaseUrl(connectionForm.url)
     const companyId = connectionForm.companyId.trim()
     const token = connectionForm.token.trim()
     if (!base || !companyId || !token) {
