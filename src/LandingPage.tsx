@@ -37,6 +37,45 @@ const previewProducts = [
   { name: 'Resma papel carta', category: 'Papelería', quantity: '0', status: 'Agotado', tone: 'red' },
 ]
 
+const plans = [
+  {
+    name: 'Básico',
+    users: '1–3 usuarios',
+    price: '$25',
+    description: 'El orden esencial para comenzar a controlar tu inventario.',
+    popular: false,
+    features: [
+      'Catálogo de productos y categorías',
+      'Registro de entradas y salidas',
+      'Consulta de existencias',
+    ],
+  },
+  {
+    name: 'Profesional',
+    users: '5–10 usuarios',
+    price: '$50',
+    description: 'Coordinación clara para equipos de inventario en crecimiento.',
+    popular: true,
+    features: [
+      'Todo lo incluido en Básico',
+      'Transferencias y lectura de códigos',
+      'Alertas de stock bajo y agotado',
+    ],
+  },
+  {
+    name: 'Empresarial',
+    users: '20 usuarios o más',
+    price: '$100',
+    description: 'Control y visibilidad para operaciones de mayor volumen.',
+    popular: false,
+    features: [
+      'Todo lo incluido en Profesional',
+      'Roles y permisos por usuario',
+      'Reportes exportables y actividad completa',
+    ],
+  },
+]
+
 function DashboardPreview() {
   return (
     <div className="landing-preview" aria-label="Vista previa del panel de inventario">
@@ -113,6 +152,7 @@ export default function LandingPage() {
         </a>
         <nav className="landing-nav" aria-label="Navegación principal">
           <a href="#funcionalidades">Funcionalidades</a>
+          <a href="#planes">Planes</a>
           <a href="#sobre-nexo">Sobre el sistema</a>
         </nav>
         <div className="landing-header-actions"><ThemeToggle /><a className="landing-header-cta" href="/panel">Abrir el panel <ArrowRight size={15} /></a></div>
@@ -123,6 +163,10 @@ export default function LandingPage() {
           <span className="landing-eyebrow"><i /> CONTROL DE INVENTARIO, MÁS CLARO</span>
           <h1>Todo tu inventario,<br /><span>en un solo lugar.</span></h1>
           <p>Organiza tus productos, registra cada movimiento y descubre qué necesita atención desde un panel sencillo y visual.</p>
+          <div className="landing-company">
+            <p>Esta es una app de Vendors, S.A. Visita nuestro sitio web:</p>
+            <a className="landing-button outline" href="https://www.vendedores.site/" target="_blank" rel="noopener noreferrer">Vendedores.site <ArrowUpRight size={15} /></a>
+          </div>
           <div className="landing-hero-actions">
             <a className="landing-button primary" href="/panel">Explorar el panel <ArrowRight size={17} /></a>
             <a className="landing-text-link" href="#funcionalidades">Conocer funcionalidades</a>
@@ -167,9 +211,39 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <section className="landing-plans" id="planes">
+        <div className="landing-section-heading">
+          <span className="landing-eyebrow">UNA OPCIÓN PARA CADA EQUIPO</span>
+          <h2>Planes Nexo</h2>
+          <p>Precios mensuales en USD. Elige el nivel que acompaña el tamaño de tu operación.</p>
+        </div>
+        <div className="landing-plan-grid">
+          {plans.map((plan) => (
+            <article className={`landing-plan-card${plan.popular ? ' popular' : ''}`} key={plan.name}>
+              {plan.popular && <span className="landing-popular">MÁS POPULAR</span>}
+              <p className="landing-plan-users">{plan.users}</p>
+              <h3>{plan.name}</h3>
+              <p className="landing-plan-description">{plan.description}</p>
+              <div className="landing-plan-price"><strong>{plan.price}</strong><span>/ mes</span></div>
+              <ul>
+                {plan.features.map((feature) => (
+                  <li key={feature}><span>✓</span>{feature}</li>
+                ))}
+              </ul>
+              <div className="landing-plan-actions">
+                <a className="landing-plan-link" href="/panel">Acceso para clientes <span>→</span></a>
+                <a className="landing-plan-button" href="https://www.vendedores.site/" target="_blank" rel="noopener noreferrer">Contactar con ventas</a>
+              </div>
+            </article>
+          ))}
+        </div>
+        <p className="landing-plans-note">Los planes se presentan con fines informativos. La contratación y la puesta en marcha se coordinan con Vendors, S.A.</p>
+      </section>
+
       <footer className="landing-footer">
         <a className="landing-brand" href="/" aria-label="Nexo, inicio"><span className="landing-brand-mark"><Boxes size={17} /></span><span>NEXO</span></a>
         <span>Gestión de inventario más sencilla.</span>
+        <span className="landing-signature">By Vendors, S.A.</span>
         <a href="/panel">Abrir el panel <ArrowRight size={14} /></a>
       </footer>
     </main>
