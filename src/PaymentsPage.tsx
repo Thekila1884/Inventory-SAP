@@ -390,7 +390,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
         <p className="payments-muted">Envía los pagos registrados aquí al portal central de FacturaPro para que el equipo de Vendors los vea en un solo lugar.</p>
         <div className="payments-form-grid" style={{ marginTop: 12 }}>
           <label>URL de FacturaPro<input placeholder="https://tu-facturapro.vercel.app" value={connectionForm.url} onChange={(event) => setConnectionForm({ ...connectionForm, url: event.target.value })} /></label>
-          <label>ID de empresa<input placeholder="ID de la empresa en FacturaPro" value={connectionForm.companyId} onChange={(event) => setConnectionForm({ ...connectionForm, companyId: event.target.value })} /></label>
+          <label>ID de empresa<input placeholder="ID de la empresa dueña del token" value={connectionForm.companyId} onChange={(event) => setConnectionForm({ ...connectionForm, companyId: event.target.value })} /></label>
           <label>Token de pagos<input type="password" placeholder="Token generado en FacturaPro" value={connectionForm.token} onChange={(event) => setConnectionForm({ ...connectionForm, token: event.target.value })} /></label>
         </div>
         <p className="payments-muted" style={{ marginTop: 10 }}>
