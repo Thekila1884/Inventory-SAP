@@ -47,26 +47,27 @@ interface PortalState {
   requests: PaymentRequest[]
 }
 
-interface CenitConnection {
+interface HubConnection {
   url: string
   companyId: string
   token: string
 }
 
-const CONNECTION_KEY = 'nexo-cenit-connection'
+const CONNECTION_KEY = 'nexo-facturapro-connection'
+const LEGACY_CONNECTION_KEY = 'nexo-cenit-connection'
 
-function loadConnection(): CenitConnection {
+function loadConnection(): HubConnection {
   try {
-    const raw = localStorage.getItem(CONNECTION_KEY)
+    const raw = localStorage.getItem(CONNECTION_KEY) || localStorage.getItem(LEGACY_CONNECTION_KEY)
     if (!raw) return { url: '', companyId: '', token: '' }
-    const parsed = JSON.parse(raw) as Partial<CenitConnection>
+    const parsed = JSON.parse(raw) as Partial<HubConnection>
     return { url: parsed.url ?? '', companyId: parsed.companyId ?? '', token: parsed.token ?? '' }
   } catch {
     return { url: '', companyId: '', token: '' }
   }
 }
 
-function saveConnection(connection: CenitConnection) {
+function saveConnection(connection: HubConnection) {
   try {
     localStorage.setItem(CONNECTION_KEY, JSON.stringify(connection))
   } catch {
@@ -167,8 +168,8 @@ const emptyRequest = { type: 'Consulta' as RequestType, subject: '', message: ''
 export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName: string; userEmail: string; onNotice: (message: string) => void }) {
   const [portal, setPortal] = useState<PortalState>(() => loadPortal(orgName))
   const [paymentOpen, setPaymentOpen] = useState(false)
-  const [connection, setConnection] = useState<CenitConnection>(loadConnection)
-  const [connectionForm, setConnectionForm] = useState<CenitConnection>(loadConnection)
+  const [connection, setConnection] = useState<HubConnection>(loadConnection)
+  const [connectionForm, setConnectionForm] = useState<HubConnection>(loadConnection)
   const [requestOpen, setRequestOpen] = useState(false)
   const [paymentForm, setPaymentForm] = useState({ ...emptyPayment, amount: String(PLAN_CATALOG[portal.planId].price) })
   const [requestForm, setRequestForm] = useState(emptyRequest)
@@ -178,8 +179,8 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
     savePortal(orgName, next)
   }
 
-  const saveCenitConnection = () => {
-    const cleaned: CenitConnection = {
+  const saveHubConnection = () => {
+    const cleaned: HubConnection = {
       url: connectionForm.url.trim().replace(/\/+$/, ''),
       companyId: connectionForm.companyId.trim(),
       token: connectionForm.token.trim(),
@@ -188,8 +189,8 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
     setConnectionForm(cleaned)
     saveConnection(cleaned)
     onNotice(cleaned.url && cleaned.companyId && cleaned.token
-      ? 'Conexión con Cenit guardada'
-      : 'Conexión con Cenit incompleta')
+      ? 'Conexión con FacturaPro guardada'
+      : 'Conexión con FacturaPro incompleta')
   }
 
   const plan = PLAN_CATALOG[portal.planId]
@@ -243,7 +244,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
           }),
         })
         const result = await response.json().catch(() => null) as { error?: string } | null
-        if (!response.ok) throw new Error(result?.error || 'No se pudo enviar el pago a Cenit')
+        if (!response.ok) throw new Error(result?.error || 'No se pudo enviar el pago a FacturaPro')
         syncStatus = 'Enviado'
       } catch (error) {
         syncStatus = 'Error'
@@ -269,7 +270,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
     setPaymentOpen(false)
     setPaymentForm({ ...emptyPayment, amount: String(plan.price) })
     onNotice(syncStatus === 'Enviado'
-      ? 'Pago enviado a Cenit. Queda pendiente de verificación por Vendors, S.A.'
+      ? 'Pago enviado a FacturaPro. Queda pendiente de verificación por Vendors, S.A.'
       : 'Pago registrado. Queda pendiente de verificación por Vendors, S.A.')
   }
 
@@ -330,19 +331,19 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
 
       <section className="panel payments-connection">
         <div className="payments-card-heading">
-          <h2><CreditCard size={16} /> Conexión con Cenit</h2>
+          <h2><CreditCard size={16} /> Conexión con FacturaPro</h2>
           <span className={`payments-badge ${connection.url && connection.companyId && connection.token ? 'green' : 'neutral'}`}>
             {connection.url && connection.companyId && connection.token ? 'Configurada' : 'Opcional'}
           </span>
         </div>
-        <p className="payments-muted">Envía los pagos registrados aquí al portal central de Cenit para que el equipo de Vendors los vea en tiempo real.</p>
+        <p className="payments-muted">Envía los pagos registrados aquí al portal central de FacturaPro para que el equipo de Vendors los vea en un solo lugar.</p>
         <div className="payments-form-grid" style={{ marginTop: 12 }}>
-          <label>URL de Cenit<input placeholder="https://tu-cenit.vercel.app" value={connectionForm.url} onChange={(event) => setConnectionForm({ ...connectionForm, url: event.target.value })} /></label>
-          <label>ID de empresa<input placeholder="0000" value={connectionForm.companyId} onChange={(event) => setConnectionForm({ ...connectionForm, companyId: event.target.value })} /></label>
-          <label>Token de pagos<input type="password" placeholder="Token generado en Cenit" value={connectionForm.token} onChange={(event) => setConnectionForm({ ...connectionForm, token: event.target.value })} /></label>
+          <label>URL de FacturaPro<input placeholder="https://tu-facturapro.vercel.app" value={connectionForm.url} onChange={(event) => setConnectionForm({ ...connectionForm, url: event.target.value })} /></label>
+          <label>ID de empresa<input placeholder="ID de la empresa en FacturaPro" value={connectionForm.companyId} onChange={(event) => setConnectionForm({ ...connectionForm, companyId: event.target.value })} /></label>
+          <label>Token de pagos<input type="password" placeholder="Token generado en FacturaPro" value={connectionForm.token} onChange={(event) => setConnectionForm({ ...connectionForm, token: event.target.value })} /></label>
         </div>
         <div className="payments-form-actions">
-          <button type="button" className="button secondary" onClick={saveCenitConnection}>Guardar conexión</button>
+          <button type="button" className="button secondary" onClick={saveHubConnection}>Guardar conexión</button>
         </div>
       </section>
 
@@ -438,7 +439,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
                       <td>{formatDate(payment.paidAt)}</td>
                       <td className="strong">{formatMoney(payment.amount, payment.currency)}</td>
                       <td className="payments-muted">{payment.method || '—'}</td>
-                      <td className="payments-muted">{payment.reference || '—'}{payment.receiptName ? <small className="receipt"><Paperclip size={10} /> {payment.receiptName}</small> : null}{payment.syncStatus && payment.syncStatus !== 'Local' ? <small className="receipt">{payment.syncStatus === 'Enviado' ? '✓ Enviado a Cenit' : '⚠ Error al enviar a Cenit'}</small> : null}</td>
+                      <td className="payments-muted">{payment.reference || '—'}{payment.receiptName ? <small className="receipt"><Paperclip size={10} /> {payment.receiptName}</small> : null}{payment.syncStatus && payment.syncStatus !== 'Local' ? <small className="receipt">{payment.syncStatus === 'Enviado' ? '✓ Enviado a FacturaPro' : '⚠ Error al enviar a FacturaPro'}</small> : null}</td>
                       <td><span className={`payments-badge ${payment.status === 'Aprobado' ? 'green' : payment.status === 'Rechazado' ? 'red' : 'amber'}`}>{payment.status}</span></td>
                     </tr>
                   ))}
