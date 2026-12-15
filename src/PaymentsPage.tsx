@@ -182,6 +182,15 @@ function formatDate(value: string) {
 }
 
 const emptyPayment = { amount: '', currency: 'USD', paidAt: todayIso(), method: 'Transferencia', reference: '', note: '', receiptName: '' }
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
 const emptyRequest = { type: 'Consulta' as RequestType, subject: '', message: '', requestedDate: '' }
 
 export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName: string; userEmail: string; onNotice: (message: string) => void }) {
@@ -190,6 +199,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
   const [connection, setConnection] = useState<HubConnection>(loadConnection)
   const [connectionForm, setConnectionForm] = useState<HubConnection>(loadConnection)
   const [linking, setLinking] = useState(false)
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [requestOpen, setRequestOpen] = useState(false)
   const [paymentForm, setPaymentForm] = useState({ ...emptyPayment, amount: String(PLAN_CATALOG[portal.planId].price) })
   const [requestForm, setRequestForm] = useState(emptyRequest)
@@ -277,6 +287,9 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
     let syncStatus: 'Local' | 'Enviado' | 'Error' = 'Local'
     if (connection.url && connection.companyId && connection.token) {
       try {
+        const receiptPayload = receiptFile
+          ? { receiptContentType: receiptFile.type, receiptContentBase64: await fileToBase64(receiptFile) }
+          : {}
         const response = await fetch(`${connection.url.replace(/\/+$/, '')}/api/payment-intake`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -292,6 +305,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
             receiptName: paymentForm.receiptName,
             source: 'Nexo',
             reportedByName: orgName,
+            ...receiptPayload,
           }),
         })
         const result = await response.json().catch(() => null) as { error?: string } | null
@@ -320,6 +334,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
     })
     setPaymentOpen(false)
     setPaymentForm({ ...emptyPayment, amount: String(plan.price) })
+    setReceiptFile(null)
     onNotice(syncStatus === 'Enviado'
       ? 'Pago enviado a FacturaPro. Queda pendiente de verificación por Vendors, S.A.'
       : 'Pago registrado. Queda pendiente de verificación por Vendors, S.A.')
@@ -419,7 +434,7 @@ export default function PaymentsPage({ orgName, userEmail, onNotice }: { orgName
               <label>Referencia<input maxLength={80} placeholder="N.º de transferencia o recibo" value={paymentForm.reference} onChange={(event) => setPaymentForm({ ...paymentForm, reference: event.target.value })} /></label>
               <label>Nota<input maxLength={160} placeholder="Detalle opcional" value={paymentForm.note} onChange={(event) => setPaymentForm({ ...paymentForm, note: event.target.value })} /></label>
               <label className="span-2">Comprobante (opcional)
-                <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={(event) => setPaymentForm({ ...paymentForm, receiptName: event.target.files?.[0]?.name ?? '' })} />
+                <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; setReceiptFile(file); setPaymentForm({ ...paymentForm, receiptName: file?.name ?? '' }); }} />
               </label>
             </div>
             <p className="payments-muted">El pago queda pendiente de verificación por el equipo de Vendors, S.A.</p>
