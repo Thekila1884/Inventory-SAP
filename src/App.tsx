@@ -33,30 +33,6 @@ const navGroups: { title?: string; items: NavItem[] }[] = [
   { title: 'Administración', items: [{ label: 'Proveedores', icon: Truck }, { label: 'Usuarios', icon: UsersRound }, { label: 'Pagos', icon: CreditCard }, { label: 'Mejoras', icon: Sparkles }, { label: 'Reportes', icon: FileBarChart }, { label: 'Configuración', icon: Settings }] },
 ]
 
-const initialProducts: Product[] = [
-  { id: 1, code: 'PRD-0001', name: 'Monitor Dell 24”', category: 'Tecnología', quantity: 48, minimum: 15, location: 'Almacén central', dependency: 'Administración', updated: 'Hoy, 10:42', status: 'En stock', brand: 'Dell', unit: 'Unidad', cost: 245, barcode: 'PRD-0001' },
-  { id: 2, code: 'PRD-0028', name: 'Silla ergonómica Pro', category: 'Mobiliario', quantity: 12, minimum: 20, location: 'Almacén central', dependency: 'Recursos Humanos', updated: 'Hoy, 09:18', status: 'Stock bajo', brand: 'Ergo', unit: 'Unidad', cost: 180, barcode: 'PRD-0028' },
-  { id: 3, code: 'PRD-0114', name: 'Resma papel carta', category: 'Papelería', quantity: 0, minimum: 50, location: 'Bodega norte', dependency: 'Operaciones', updated: 'Ayer, 16:30', status: 'Agotado', brand: 'PapelPlus', unit: 'Paquete', cost: 6.5, barcode: 'PRD-0114' },
-  { id: 4, code: 'PRD-0087', name: 'Teclado inalámbrico', category: 'Tecnología', quantity: 86, minimum: 25, location: 'Almacén central', dependency: 'Tecnología', updated: 'Ayer, 14:05', status: 'En stock', brand: 'Logitech', unit: 'Unidad', cost: 34, barcode: 'PRD-0087' },
-  { id: 5, code: 'PRD-0201', name: 'Kit de herramientas', category: 'Mantenimiento', quantity: 7, minimum: 10, location: 'Bodega sur', dependency: 'Mantenimiento', updated: '12 Jun, 11:20', status: 'Stock bajo', brand: 'Stanley', unit: 'Kit', cost: 75, barcode: 'PRD-0201' },
-]
-
-const initialDependencies: DependencyRecord[] = [
-  { id: 1, name: 'Administración', code: 'DEP-001', description: 'Oficinas administrativas', responsible: 'Laura Méndez', location: 'Piso 1', phone: '+57 601 555 0101', email: 'admin@acme.co', status: 'Activo', createdAt: '2026-01-12' },
-  { id: 2, name: 'Tecnología', code: 'DEP-002', description: 'Infraestructura y soporte', responsible: 'Carlos Ruiz', location: 'Piso 2', phone: '+57 601 555 0102', email: 'ti@acme.co', status: 'Activo', createdAt: '2026-01-12' },
-  { id: 3, name: 'Operaciones', code: 'DEP-003', description: 'Operación principal', responsible: 'Ana Torres', location: 'Bodega norte', phone: '+57 601 555 0103', email: 'ops@acme.co', status: 'Activo', createdAt: '2026-02-03' },
-]
-const initialUsers: UserRecord[] = [{ id: 1, firstName: 'Juan', lastName: 'Delgado', username: 'jdelgado', email: 'juan@acme.co', phone: '+57 300 555 0101', role: 'Administrador', dependency: 'Administración', status: 'Activo', createdAt: '2026-01-08' }, { id: 2, firstName: 'Laura', lastName: 'Méndez', username: 'lmendez', email: 'laura@acme.co', phone: '+57 300 555 0102', role: 'Supervisora', dependency: 'Administración', status: 'Activo', createdAt: '2026-01-14' }]
-const initialCategories: CategoryRecord[] = [{ id: 1, name: 'Tecnología', code: 'CAT-001', description: 'Equipos y periféricos', status: 'Activo' }, { id: 2, name: 'Mobiliario', code: 'CAT-002', description: 'Muebles de oficina', status: 'Activo' }, { id: 3, name: 'Papelería', code: 'CAT-003', description: 'Consumibles de oficina', status: 'Activo' }]
-const initialSuppliers: SupplierRecord[] = [{ id: 1, name: 'Tech Supply', company: 'Tech Supply S.A.', phone: '+57 601 555 0201', email: 'ventas@techsupply.co', address: 'Carrera 12 # 80-10', contact: 'Mariana Gil', status: 'Activo' }, { id: 2, name: 'OfiMarket', company: 'OfiMarket Ltda.', phone: '+57 601 555 0202', email: 'compras@ofimarket.co', address: 'Calle 90 # 14-22', contact: 'Pedro León', status: 'Activo' }]
-
-const recentMovements: Movement[] = [
-  { type: 'Entrada', product: 'Monitor Dell 24”', detail: 'Administración · OC-1092', quantity: '+24', date: 'Hoy, 10:42', tone: 'green' },
-  { type: 'Salida', product: 'Silla ergonómica Pro', detail: 'Recursos Humanos · SO-3841', quantity: '-8', date: 'Hoy, 09:18', tone: 'orange' },
-  { type: 'Transferencia', product: 'Teclado inalámbrico', detail: 'Tecnología → Operaciones', quantity: '16', date: 'Ayer, 14:05', tone: 'blue' },
-  { type: 'Entrada', product: 'Kit de herramientas', detail: 'Mantenimiento · OC-1087', quantity: '+12', date: '12 Jun, 11:20', tone: 'green' },
-]
-
 const stats = [
   { label: 'Productos totales', value: '248', change: '+12.5%', note: 'datos del sistema', icon: Package, tone: 'blue' },
   { label: 'Disponibles', value: '182', change: '+8.2%', note: 'datos del sistema', icon: ShieldCheck, tone: 'green' },
@@ -68,12 +44,12 @@ function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }:
   const initials = userName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'U'
   const firstName = userName.trim().split(/\s+/)[0] || 'Usuario'
   const [active, setActive] = useState('Dashboard')
-  const [products, setProducts] = useState(initialProducts)
+  const [products, setProducts] = useState<Product[]>([])
   const [movements, setMovements] = useState<MovementRecord[]>([])
-  const [users, setUsers] = useState(initialUsers)
-  const [dependencies, setDependencies] = useState(initialDependencies)
-  const [categories, setCategories] = useState(initialCategories)
-  const [suppliers, setSuppliers] = useState(initialSuppliers)
+  const [users, setUsers] = useState<UserRecord[]>([])
+  const [dependencies, setDependencies] = useState<DependencyRecord[]>([])
+  const [categories, setCategories] = useState<CategoryRecord[]>([])
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([])
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Todas las categorías')
   const [modalOpen, setModalOpen] = useState(false)
