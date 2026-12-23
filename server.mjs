@@ -3,7 +3,7 @@ import { verify as cryptoVerify, createPublicKey, createHash, randomBytes } from
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createDataStore, HttpError } from './dataStore.mjs'
-import { getAdminAuth, hasAdminCredentialsConfig, AdminNotConfiguredError } from './firebaseAdmin.mjs'
+import { getAdminAuth, hasAdminCredentialsConfig, expectedProjectId, AdminNotConfiguredError } from './firebaseAdmin.mjs'
 
 /*
  * Nexo API — Etapa A (perímetro de seguridad)
@@ -29,7 +29,7 @@ const allowedOrigins = new Set((process.env.CORS_ORIGINS || 'http://localhost:51
 for (const v of [process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_URL]) {
   if (v) allowedOrigins.add(`https://${v.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`)
 }
-const FIREBASE_PROJECT_ID = (process.env.FIREBASE_PROJECT_ID || '').trim()
+const FIREBASE_PROJECT_ID = expectedProjectId()
 const FIREBASE_JWKS_URL = process.env.FIREBASE_JWKS_URL || 'https://www.googleapis.com/service_accounts/certificates'
 const BOOTSTRAP_ADMIN_EMAILS = new Set((process.env.FIREBASE_BOOTSTRAP_ADMIN_EMAIL || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
 // Arranque de una sola organización: activado por defecto hasta que exista el primer perfil.
@@ -495,7 +495,7 @@ export const handler = async (request, response) => {
 
     return json(response, 404, { error: 'Ruta no encontrada' }, origin)
   } catch (error) {
-    if (error instanceof HttpError) { if (error.reason) response.setHeader('X-Auth-Reject-Reason', String(error.reason)); return json(response, error.status, { error: error.message }, origin) }
+    if (error instanceof HttpError) { if (error.reason) response.setHeader('X-Auth-Reject-Reason', String(error.reason)); return json(response, error.status, { error: error.message, ...(error.reason ? { reason: String(error.reason) } : {}) }, origin) }
     console.error('[nexo] Error interno:', error)
     return json(response, 500, { error: 'Error interno del servidor' }, origin)
   }

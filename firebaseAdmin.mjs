@@ -28,6 +28,15 @@ export function adminCredentialSource() {
 
 export const hasAdminCredentialsConfig = () => adminCredentialSource() !== null && adminCredentialSource() !== 'missing-path'
 
+/* Proyecto real de la credencial: manda la cuenta de servicio sobre la variable de entorno. */
+export function expectedProjectId() {
+  try {
+    const serviceAccount = loadServiceAccount()
+    if (serviceAccount?.project_id) return String(serviceAccount.project_id).trim()
+  } catch { /* credencial inválida: se usa la variable de entorno */ }
+  return (process.env.FIREBASE_PROJECT_ID || '').trim()
+}
+
 function normalizeServiceAccount(raw) {
   const sa = typeof raw === 'string' ? JSON.parse(raw) : raw
   if (!sa || typeof sa !== 'object' || !sa.project_id || !sa.client_email || !sa.private_key) {
@@ -57,7 +66,7 @@ export async function getAdminApp() {
     appPromise = (async () => {
       const { initializeApp, getApps, cert } = await import('firebase-admin/app')
       const serviceAccount = loadServiceAccount()
-      const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || serviceAccount?.project_id || ''
+      const projectId = serviceAccount?.project_id || (process.env.FIREBASE_PROJECT_ID || '').trim() || ''
       return getApps()[0] || initializeApp(
         serviceAccount
           ? { credential: cert(serviceAccount), projectId }
