@@ -10,7 +10,8 @@ import { isAbsolute, join } from 'node:path'
  *  1. FIREBASE_SERVICE_ACCOUNT_JSON      — JSON completo de la cuenta de servicio.
  *  2. FIREBASE_SERVICE_ACCOUNT_BASE64    — el mismo JSON en base64 (útil en hosting).
  *  3. FIREBASE_SERVICE_ACCOUNT_PATH      — ruta a un archivo JSON (relativa a la raíz del proyecto).
- *  4. GOOGLE_APPLICATION_CREDENTIALS     — ADC estándar de Google Cloud.
+ *  4. FIREBASE_SERVICE_ACCOUNT          — alias: acepta el JSON o el mismo en base64.
+ *  5. GOOGLE_APPLICATION_CREDENTIALS     — ADC estándar de Google Cloud.
  * La cuenta de servicio es un secreto total: solo en servidor, nunca en git ni en el frontend.
  */
 
@@ -18,9 +19,12 @@ export class AdminNotConfiguredError extends Error {
   constructor(message) { super(message); this.status = 503 }
 }
 
+const genericCredential = () => (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim()
+
 export function adminCredentialSource() {
   if ((process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim()) return 'json'
   if ((process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || '').trim()) return 'base64'
+  if (genericCredential()) return genericCredential().startsWith('{') ? 'json' : 'base64'
   const path = (process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()
   if (path) return existsSync(path) || existsSync(join(process.cwd(), path)) ? 'path' : 'missing-path'
   return null
@@ -50,6 +54,8 @@ function loadServiceAccount() {
   if (inlineJson) return normalizeServiceAccount(inlineJson)
   const base64 = (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || '').trim()
   if (base64) return normalizeServiceAccount(Buffer.from(base64, 'base64').toString('utf8'))
+  const generic = genericCredential()
+  if (generic) return normalizeServiceAccount(generic.startsWith('{') ? generic : Buffer.from(generic, 'base64').toString('utf8'))
   const configuredPath = (process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()
   if (configuredPath) {
     const resolved = isAbsolute(configuredPath) ? configuredPath : join(process.cwd(), configuredPath)
