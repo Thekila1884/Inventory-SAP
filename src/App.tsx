@@ -27,6 +27,28 @@ type SupplierRecord = { id: number; name: string; company: string; phone: string
 type EntityKind = 'Usuarios' | 'Dependencias' | 'Categorías' | 'Proveedores'
 
 type NavItem = { label: string; icon: LucideIcon; count?: number }
+
+const MODULE_ROUTES: Record<string, string> = {
+  Dashboard: 'panel',
+  Inventario: 'inventario',
+  Productos: 'productos',
+  'Escáner de Inventario': 'escaner',
+  Categorías: 'categorias',
+  Dependencias: 'dependencias',
+  Entradas: 'entradas',
+  Salidas: 'salidas',
+  Transferencias: 'transferencias',
+  Movimientos: 'movimientos',
+  Proveedores: 'proveedores',
+  Usuarios: 'usuarios',
+  Reportes: 'reportes',
+  Configuración: 'configuracion',
+  Pagos: 'portaldepago',
+  Mejoras: 'mejoras'
+}
+const SLUG_TO_MODULE: Record<string, string> = Object.fromEntries(
+  Object.entries(MODULE_ROUTES).map(([module, slug]) => [slug, module])
+)
 const navGroups: { title?: string; items: NavItem[] }[] = [
   { items: [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Inventario', icon: Boxes }, { label: 'Productos', icon: Package }, { label: 'Escáner de Inventario', icon: ScanLine }, { label: 'Categorías', icon: ClipboardList }, { label: 'Dependencias', icon: Building2 }] },
   { title: 'Operaciones', items: [{ label: 'Entradas', icon: ArrowDownToLine }, { label: 'Salidas', icon: ArrowUpFromLine }, { label: 'Transferencias', icon: ArrowLeftRight }, { label: 'Movimientos', icon: BarChart3 }] },
@@ -43,7 +65,23 @@ const stats = [
 function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }: { userName?: string; userEmail?: string; roleLabel?: string; onLogout?: () => void } = {}) {
   const initials = userName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'U'
   const firstName = userName.trim().split(/\s+/)[0] || 'Usuario'
-  const [active, setActive] = useState('Dashboard')
+  const [active, setActive] = useState(() => {
+    const slug = window.location.pathname.split('/').filter(Boolean)[0] || ''
+    return SLUG_TO_MODULE[slug] || 'Dashboard'
+  })
+  const navigate = (module: string) => {
+    setActive(module)
+    const path = MODULE_ROUTES[module] ? `/${MODULE_ROUTES[module]}` : '/panel'
+    if (window.location.pathname !== path) window.history.pushState({ module }, '', path)
+  }
+  useEffect(() => {
+    const onPopState = () => {
+      const slug = window.location.pathname.split('/').filter(Boolean)[0] || ''
+      setActive(SLUG_TO_MODULE[slug] || 'Dashboard')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
   const [products, setProducts] = useState<Product[]>([])
   const [movements, setMovements] = useState<MovementRecord[]>([])
   const [users, setUsers] = useState<UserRecord[]>([])
@@ -235,9 +273,9 @@ function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }:
     <div className="app-shell">
       <aside className={`sidebar ${mobileNav ? 'is-open' : ''}`}>
         <div className="brand"><div className="brand-mark"><Boxes size={20} /></div><span>NEXO</span><button className="mobile-close icon-button" onClick={() => setMobileNav(false)}><X size={18} /></button></div>
-        <button type="button" className="workspace-switcher" onClick={() => { setActive('Configuración'); setMobileNav(false) }} title="Ir a configuración"><div className="workspace-avatar">{orgName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'AC'}</div><div style={{ minWidth: 0 }}><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{orgName}</strong><span>Workspace principal</span></div><ChevronDown size={16} /></button>
+        <button type="button" className="workspace-switcher" onClick={() => { navigate('Configuración'); setMobileNav(false) }} title="Ir a configuración"><div className="workspace-avatar">{orgName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'AC'}</div><div style={{ minWidth: 0 }}><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{orgName}</strong><span>Workspace principal</span></div><ChevronDown size={16} /></button>
         <nav className="nav-list">
-          {navGroups.map((group, groupIndex) => <div className="nav-group" key={group.title || groupIndex}>{group.title && <div className="nav-title">{group.title}</div>}{group.items.map(({ label, icon: Icon, count }) => <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => { setActive(label); setMobileNav(false) }}><Icon size={18} strokeWidth={active === label ? 2.3 : 1.8} /><span>{label}</span>{count && <small>{count}</small>}{active === label && <ChevronRight className="nav-arrow" size={15} />}</button>)}</div>)}
+          {navGroups.map((group, groupIndex) => <div className="nav-group" key={group.title || groupIndex}>{group.title && <div className="nav-title">{group.title}</div>}{group.items.map(({ label, icon: Icon, count }) => <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => { navigate(label); setMobileNav(false) }}><Icon size={18} strokeWidth={active === label ? 2.3 : 1.8} /><span>{label}</span>{count && <small>{count}</small>}{active === label && <ChevronRight className="nav-arrow" size={15} />}</button>)}</div>)}
         </nav>
         <div className="sidebar-bottom"><a className="help-card" href="mailto:soporte@vendedores.site?subject=Nexo%20%E2%80%94%20Soporte"><div className="help-icon"><CircleHelp size={17} /></div><div><strong>¿Necesitas ayuda?</strong><span>soporte@vendedores.site</span></div><ChevronRight size={15} /></a><div className="user-mini"><div className="avatar">{initials}</div><div style={{ minWidth: 0 }}><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{userName}</strong><span>{roleLabel || userEmail || 'Sesión iniciada'}</span></div>{onLogout ? <button className="icon-button" onClick={onLogout} aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={17} /></button> : <MoreHorizontal size={18} />}</div></div>
       </aside>
@@ -262,7 +300,7 @@ function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }:
                   {lowStockAlerts.length === 0 ? (
                     <div className="notif-empty">No hay alertas activas. Todo el stock está saludable.</div>
                   ) : lowStockAlerts.slice(0, 8).map((product) => (
-                    <button key={product.id} type="button" className="notif-item" onClick={() => { setActive('Inventario'); setNotifOpen(false) }}>
+                    <button key={product.id} type="button" className="notif-item" onClick={() => { navigate('Inventario'); setNotifOpen(false) }}>
                       <span className={`alert-product ${product.status === 'Agotado' ? 'red' : 'amber'}`}><AlertTriangle size={15} /></span>
                       <span><strong>{product.name}</strong><span>{product.quantity} unidades · mín. {product.minimum} · {product.status}</span></span>
                     </button>
@@ -274,7 +312,7 @@ function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }:
           </div>
         </header>
         <div className="content">
-          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} userFirstName={firstName} onNavigate={(module) => setActive(module)} onNew={() => openModuleAction('Dashboard')} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} onNotice={showNotice} /> : active === 'Pagos' ? <PaymentsPage orgName={orgName} userEmail={userEmail} onNotice={showNotice} /> : active === 'Mejoras' ? <ImprovementsPage /> : <ModuleView active={active} products={pagedProducts} totalProducts={filteredProducts.length} page={currentPage} totalPages={totalPages} onPageChange={setPage} query={query} onQueryChange={setQuery} categoryFilter={category} onCategoryChange={setCategory} depFilter={depFilter} onDepFilterChange={setDepFilter} onResetFilters={resetFilters} movements={movements} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} allProducts={products} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} onEditProduct={openEditProduct} onDeleteProduct={deleteProduct} onShowQr={showProductQr} onEditEntity={openEditEntity} onDeleteEntity={deleteEntity} orgName={orgName} onSaveOrgName={saveOrgName} defaultMinimum={defaultMinimum} onSaveDefaultMinimum={saveDefaultMinimum} />}
+          {active === 'Dashboard' ? <Dashboard products={products} movements={movements} userFirstName={firstName} onNavigate={(module) => navigate(module)} onNew={() => openModuleAction('Dashboard')} onScan={() => openScanner('Salida')} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Escáner de Inventario' ? <ScannerLanding onScan={openScanner} onExport={() => downloadWorkbook(products, movements)} /> : active === 'Reportes' ? <Reports products={products} movements={movements} onExport={() => downloadWorkbook(products, movements)} onNotice={showNotice} /> : active === 'Pagos' ? <PaymentsPage orgName={orgName} userEmail={userEmail} onNotice={showNotice} /> : active === 'Mejoras' ? <ImprovementsPage /> : <ModuleView active={active} products={pagedProducts} totalProducts={filteredProducts.length} page={currentPage} totalPages={totalPages} onPageChange={setPage} query={query} onQueryChange={setQuery} categoryFilter={category} onCategoryChange={setCategory} depFilter={depFilter} onDepFilterChange={setDepFilter} onResetFilters={resetFilters} movements={movements} users={users} dependencies={dependencies} categories={categories} suppliers={suppliers} allProducts={products} onNew={() => openModuleAction(active)} onNotice={showNotice} onScan={() => openModuleAction(active)} onEditProduct={openEditProduct} onDeleteProduct={deleteProduct} onShowQr={showProductQr} onEditEntity={openEditEntity} onDeleteEntity={deleteEntity} orgName={orgName} onSaveOrgName={saveOrgName} defaultMinimum={defaultMinimum} onSaveDefaultMinimum={saveDefaultMinimum} />}
         </div>
       </main>
       {modalOpen && (
