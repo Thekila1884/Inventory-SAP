@@ -8,3 +8,4 @@ firebase-adminsdk*.json
 service-account*.json
 data/inventory.json
 data/inventory.json.tmp
+*firebase-adminsdk*.json
