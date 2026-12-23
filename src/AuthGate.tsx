@@ -151,7 +151,7 @@ function CompanyOnboarding({ user, onDone }: { user: User; onDone: () => void })
         body: JSON.stringify(action === 'create' ? { name: name.trim() } : { code: code.trim() })
       })
       const result = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(result.error || 'No se pudo completar la operación')
+      if (!response.ok) throw new Error(result.error ? `${result.error}${result.reason ? ` · ${result.reason}` : ''}` : 'No se pudo completar la operación')
       onDone()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo completar la operación')

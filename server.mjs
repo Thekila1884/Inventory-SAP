@@ -3,7 +3,7 @@ import { verify as cryptoVerify, createPublicKey, createHash, randomBytes } from
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createDataStore, HttpError } from './dataStore.mjs'
-import { getAdminAuth, hasAdminCredentialsConfig, expectedProjectId, AdminNotConfiguredError } from './firebaseAdmin.mjs'
+import { getAdminAuth, hasAdminCredentialsConfig, expectedProjectId, adminCredentialSource, AdminNotConfiguredError } from './firebaseAdmin.mjs'
 
 /*
  * Nexo API — Etapa A (perímetro de seguridad)
@@ -337,7 +337,7 @@ export const handler = async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     const parts = url.pathname.split('/').filter(Boolean)
 
-    if (request.method === 'GET' && url.pathname === '/api/health') return json(response, 200, { ok: true, firebaseProjectConfigured: Boolean(FIREBASE_PROJECT_ID), firebaseProjectId: FIREBASE_PROJECT_ID || null, dataStore: store.mode }, origin)
+    if (request.method === 'GET' && url.pathname === '/api/health') return json(response, 200, { ok: true, firebaseProjectConfigured: Boolean(FIREBASE_PROJECT_ID), firebaseProjectId: FIREBASE_PROJECT_ID || null, dataStore: store.mode, credentialSource: adminCredentialSource(), adminSdkReady: hasAdminCredentialsConfig() }, origin)
 
     // ── Recuperación de contraseña vía Resend (público, sin enumeración) ──
     if (request.method === 'POST' && url.pathname === '/api/auth/request-password-reset') {

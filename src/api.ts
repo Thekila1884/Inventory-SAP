@@ -17,7 +17,7 @@ const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
   try { const token = await tokenProvider?.(); if (token) headers.Authorization = `Bearer ${token}` } catch { /* sin sesión: el servidor responderá 401 */ }
   const response = await fetch(path, { headers, ...options })
   const data = await response.json()
-  if (!response.ok) throw new Error(data.error || 'No se pudo completar la operación')
+  if (!response.ok) throw new Error(data.error ? `${data.error}${data.reason ? ` · ${data.reason}` : ''}` : 'No se pudo completar la operación')
   return data
 }
 
