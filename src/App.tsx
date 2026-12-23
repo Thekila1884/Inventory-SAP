@@ -28,7 +28,7 @@ type EntityKind = 'Usuarios' | 'Dependencias' | 'Categorías' | 'Proveedores'
 
 type NavItem = { label: string; icon: LucideIcon; count?: number }
 const navGroups: { title?: string; items: NavItem[] }[] = [
-  { items: [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Inventario', icon: Boxes, count: 248 }, { label: 'Productos', icon: Package }, { label: 'Escáner de Inventario', icon: ScanLine }, { label: 'Categorías', icon: ClipboardList }, { label: 'Dependencias', icon: Building2 }] },
+  { items: [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Inventario', icon: Boxes }, { label: 'Productos', icon: Package }, { label: 'Escáner de Inventario', icon: ScanLine }, { label: 'Categorías', icon: ClipboardList }, { label: 'Dependencias', icon: Building2 }] },
   { title: 'Operaciones', items: [{ label: 'Entradas', icon: ArrowDownToLine }, { label: 'Salidas', icon: ArrowUpFromLine }, { label: 'Transferencias', icon: ArrowLeftRight }, { label: 'Movimientos', icon: BarChart3 }] },
   { title: 'Administración', items: [{ label: 'Proveedores', icon: Truck }, { label: 'Usuarios', icon: UsersRound }, { label: 'Pagos', icon: CreditCard }, { label: 'Mejoras', icon: Sparkles }, { label: 'Reportes', icon: FileBarChart }, { label: 'Configuración', icon: Settings }] },
 ]
@@ -58,10 +58,10 @@ const recentMovements: Movement[] = [
 ]
 
 const stats = [
-  { label: 'Productos totales', value: '248', change: '+12.5%', note: 'vs. mes anterior', icon: Package, tone: 'blue' },
-  { label: 'Disponibles', value: '182', change: '+8.2%', note: 'stock saludable', icon: ShieldCheck, tone: 'green' },
-  { label: 'Stock bajo', value: '42', change: '+4.6%', note: 'requieren atención', icon: AlertTriangle, tone: 'amber' },
-  { label: 'Agotados', value: '24', change: '-2.1%', note: 'vs. mes anterior', icon: Boxes, tone: 'red' },
+  { label: 'Productos totales', value: '248', change: '+12.5%', note: 'datos del sistema', icon: Package, tone: 'blue' },
+  { label: 'Disponibles', value: '182', change: '+8.2%', note: 'datos del sistema', icon: ShieldCheck, tone: 'green' },
+  { label: 'Stock bajo', value: '42', change: '+4.6%', note: 'datos del sistema', icon: AlertTriangle, tone: 'amber' },
+  { label: 'Agotados', value: '24', change: '-2.1%', note: 'datos del sistema', icon: Boxes, tone: 'red' },
 ]
 
 function App({ userName = 'Usuario', userEmail = '', roleLabel = '', onLogout }: { userName?: string; userEmail?: string; roleLabel?: string; onLogout?: () => void } = {}) {
@@ -381,7 +381,7 @@ function Dashboard({ products, movements, userFirstName = 'Usuario', onNavigate,
   const dashboardStats = [products.length, products.filter((product) => product.status === 'En stock').length, products.filter((product) => product.status === 'Stock bajo').length, products.filter((product) => product.status === 'Agotado').length]
   return <>
     <section className="page-heading"><div><span className="eyebrow">Resumen general</span><h1>{greeting}, {firstName} <span className="wave">✦</span></h1><p>Aquí tienes lo que está pasando con tu inventario hoy.</p></div><div className="heading-actions"><button className="button secondary" onClick={onExport}><Download size={17} /> Exportar Excel</button><button className="button scan-button" onClick={onScan}><ScanLine size={17} /> Escanear producto</button><button className="button primary" onClick={onNew}><Plus size={18} /> Nuevo producto</button></div></section>
-    <div className="stats-grid">{stats.map(({ label, change, note, icon: Icon, tone }, index) => <div className="stat-card" key={label}><div className={`stat-icon ${tone}`}><Icon size={19} /></div><div className="stat-label">{label}<span className={`trend ${tone === 'red' ? 'negative' : ''}`}>{change}</span></div><strong className="stat-value">{dashboardStats[index]}</strong><span className="stat-note">{note}</span><div className={`sparkline ${tone}`}><span /><span /><span /><span /><span /><span /><span /></div></div>)}</div>
+    <div className="stats-grid">{stats.map(({ label, note, icon: Icon, tone }, index) => <div className="stat-card" key={label}><div className={`stat-icon ${tone}`}><Icon size={19} /></div><div className="stat-label">{label}</div><strong className="stat-value">{dashboardStats[index]}</strong><span className="stat-note">{note}</span></div>)}</div>
     <div className="dashboard-grid"><InventoryChart movements={movements} /><MovementChart products={products} movements={movements} onNavigate={onNavigate} /></div>
     <div className="dashboard-grid lower"><RecentMovements movements={movements} onNavigate={onNavigate} /><LowStock products={products} onNavigate={onNavigate} /></div>
   </>
