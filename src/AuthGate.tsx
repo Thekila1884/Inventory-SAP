@@ -134,11 +134,64 @@ function ConfigError() {
   )
 }
 
+function CompanyOnboarding({ user, onDone }: { user: User; onDone: () => void }) {
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (action: 'create' | 'join') => {
+    setBusy(true)
+    setError('')
+    try {
+      const token = await user.getIdToken()
+      const response = await fetch(action === 'create' ? '/api/company' : '/api/company/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(action === 'create' ? { name: name.trim() } : { code: code.trim() })
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.error || 'No se pudo completar la operación')
+      onDone()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo completar la operación')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-card" aria-labelledby="company-title">
+        <div className="auth-brand"><span className="brand-mark"><Boxes size={20} /></span><span>NEXO</span></div>
+        <span className="eyebrow">Vendors, S.A. · Espacio de trabajo</span>
+        <h1 id="company-title">Tu empresa</h1>
+        <p className="auth-subtitle">Crea una empresa nueva o únete a una existente con su código de invitación.</p>
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        <div className="auth-form">
+          <label>Crear empresa
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nombre de la empresa" />
+          </label>
+          <button type="button" className="button primary auth-submit" disabled={busy || !name.trim()} onClick={() => submit('create')}>Crear empresa</button>
+        </div>
+        <div className="auth-divider" aria-hidden="true"><span>o únete con un código</span></div>
+        <div className="auth-form">
+          <label>Código de invitación
+            <input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="Ej. A1B2C3D4" />
+          </label>
+          <button type="button" className="button secondary auth-submit" disabled={busy || !code.trim()} onClick={() => submit('join')}>Unirme</button>
+        </div>
+      </section>
+    </main>
+  )
+}
+
 function AuthSession() {
   const firebaseAuth = auth
   const [user, setUser] = useState<User | null>(null)
   const [roleLabel, setRoleLabel] = useState('Consulta')
   const [loading, setLoading] = useState(true)
+  const [hasCompany, setHasCompany] = useState<boolean | null>(null)
 
   useEffect(() => {
     if (!firebaseAuth) { setLoading(false); return }
@@ -167,11 +220,23 @@ function AuthSession() {
     return () => { unsubscribe(); setAuthTokenProvider(null) }
   }, [])
 
+  useEffect(() => {
+    if (!user) { setHasCompany(null); return }
+    let cancelled = false
+    user.getIdToken()
+      .then((token) => fetch('/api/company', { headers: { Authorization: `Bearer ${token}` } }))
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => { if (!cancelled) setHasCompany(Boolean(data?.membership)) })
+      .catch(() => { if (!cancelled) setHasCompany(true) })
+    return () => { cancelled = true }
+  }, [user])
+
   if (loading) {
     return <main className="auth-shell"><div className="auth-loading" role="status"><LoaderCircle size={26} className="auth-spin" /> Verificando tu sesión…</div></main>
   }
   if (!user) return <LoginView />
 
+  if (hasCompany === false) return <CompanyOnboarding user={user} onDone={() => setHasCompany(true)} />
   const label = user.displayName?.trim() || user.email?.split('@')[0] || 'Usuario'
   return (
     <App

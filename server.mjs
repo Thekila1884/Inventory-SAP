@@ -398,8 +398,39 @@ export const handler = async (request, response) => {
       return json(response, 200, { email: identity.email, name: identity.name, role: identity.role }, origin)
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/company') {
+      const membership = await store.getMembership(identity.sub)
+      const company = membership ? await store.getCompany(membership.companyId) : null
+      return json(response, 200, { membership, company }, origin)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/company') {
+      if (await store.getMembership(identity.sub)) throw new HttpError(409, 'Ya perteneces a una empresa')
+      const input = await readBody(request)
+      const name = typeof input.name === 'string' ? input.name.trim() : ''
+      if (name.length < 2 || name.length > 120) throw new HttpError(400, 'El nombre de la empresa debe tener entre 2 y 120 caracteres')
+      const code = randomBytes(4).toString('hex').toUpperCase()
+      const company = await store.createCompany({ name, code, ownerUid: identity.sub, ownerEmail: identity.email, createdAt: new Date().toISOString() })
+      const membership = await store.saveMembership(identity.sub, { companyId: company.id, role: 'Administrador', email: identity.email, joinedAt: new Date().toISOString() })
+      return json(response, 201, { membership, company }, origin)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/company/join') {
+      if (await store.getMembership(identity.sub)) throw new HttpError(409, 'Ya perteneces a una empresa')
+      const input = await readBody(request)
+      const code = typeof input.code === 'string' ? input.code.trim().toUpperCase() : ''
+      if (!/^[A-Z0-9]{6,12}$/.test(code)) throw new HttpError(400, 'El código de invitación no es válido')
+      const company = await store.getCompanyByCode(code)
+      if (!company) throw new HttpError(404, 'No existe una empresa con ese código')
+      const membership = await store.saveMembership(identity.sub, { companyId: company.id, role: 'Consulta', email: identity.email, joinedAt: new Date().toISOString() })
+      return json(response, 200, { membership, company }, origin)
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/bootstrap') {
-      return json(response, 200, bootstrapForRole(await store.bootstrap(), identity.role), origin)
+      const bootstrapData = await store.bootstrap()
+      delete bootstrapData.companies
+      delete bootstrapData.memberships
+      return json(response, 200, bootstrapForRole(bootstrapData, identity.role), origin)
     }
 
     if (request.method === 'POST' && parts[0] === 'api' && parts[1] === 'products') {

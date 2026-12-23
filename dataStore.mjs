@@ -83,6 +83,21 @@ function createJsonStore(root) {
     async savePasswordReset(record) { const db = readDb(); db.passwordResets = db.passwordResets || []; db.passwordResets.push(record); writeDb(db) },
     async getPasswordReset(tokenHash) { return (readDb().passwordResets || []).find((r) => r.tokenHash === tokenHash) || null },
     async markPasswordResetUsed(tokenHash) { const db = readDb(); const rec = (db.passwordResets || []).find((r) => r.tokenHash === tokenHash); if (rec) { rec.used = true; writeDb(db) } },
+    async getMembership(uid) { return (readDb().memberships || []).find((item) => item.uid === uid) || null },
+    async saveMembership(uid, data) {
+      const db = readDb(); db.memberships = db.memberships || [];
+      const index = db.memberships.findIndex((item) => item.uid === uid);
+      const record = { uid, ...data };
+      if (index >= 0) db.memberships[index] = record; else db.memberships.push(record);
+      writeDb(db); return record;
+    },
+    async getCompany(id) { return (readDb().companies || []).find((item) => item.id === id) || null },
+    async getCompanyByCode(code) { return (readDb().companies || []).find((item) => item.code === code) || null },
+    async createCompany(data) {
+      const db = readDb(); db.companies = db.companies || [];
+      const company = { id: `cmp-${Date.now().toString(36)}`, ...data };
+      db.companies.push(company); writeDb(db); return company;
+    },
     async bootstrap() { return readDb() },
     async createProduct(clean) {
       const db = readDb()
@@ -196,6 +211,32 @@ function createFirestoreStore() {
     async markPasswordResetUsed(tokenHash) {
       const db = await dbOr503()
       await db.collection('passwordResets').doc(tokenHash).update({ used: true })
+    },
+    async getMembership(uid) {
+      const db = await dbOr503();
+      const snapshot = await db.collection('memberships').doc(uid).get();
+      return snapshot.exists ? { uid, ...snapshot.data() } : null;
+    },
+    async saveMembership(uid, data) {
+      const db = await dbOr503();
+      await db.collection('memberships').doc(uid).set({ ...data, uid }, { merge: true });
+      return { uid, ...data };
+    },
+    async getCompany(id) {
+      const db = await dbOr503();
+      const snapshot = await db.collection('companies').doc(id).get();
+      return snapshot.exists ? { id, ...snapshot.data() } : null;
+    },
+    async getCompanyByCode(code) {
+      const db = await dbOr503();
+      const snapshot = await db.collection('companies').where('code', '==', code).limit(1).get();
+      return snapshot.empty ? null : { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
+    },
+    async createCompany(data) {
+      const db = await dbOr503();
+      const ref = db.collection('companies').doc();
+      await ref.set({ ...data, id: ref.id });
+      return { id: ref.id, ...data };
     },
     async bootstrap() {
       const db = await dbOr503()
